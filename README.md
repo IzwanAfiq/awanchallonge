@@ -1,4 +1,4 @@
-# Awan Challonge: live tournament brackets
+# PNC RoboArena: live tournament brackets
 
 A lightweight tournament bracket system, inspired by [evroon/bracket](https://github.com/evroon/bracket), built for running events on the day:
 

@@ -1,5 +1,5 @@
 {
-  "name": "awanchallonge",
+  "name": "pnc-roboarena",
   "version": "1.0.0",
   "description": "Live tournament bracket system with phone score entry and match timers",
   "main": "server.js",

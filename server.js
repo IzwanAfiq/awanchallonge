@@ -206,7 +206,7 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Tournament server running on http://localhost:${PORT}`);
+  console.log(`PNC RoboArena running on http://localhost:${PORT}`);
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) if (a.family === 'IPv4' && !a.internal) console.log(`  On your phone (same Wi-Fi): http://${a.address}:${PORT}`);
   }
