@@ -24,9 +24,11 @@
           <h1 class="title-italic" id="title">Loading…</h1>
           <div class="kicker">LIVE MATCHES</div>
         </div>
-        <div class="row hide-sm"><span class="pill" id="progress"></span><button class="btn" id="fsBtn" title="Fullscreen"></button></div>
+        <div class="row"><span class="pill hide-sm" id="progress"></span><button class="btn" id="soundBtn" title="Whistle sound"></button><button class="btn hide-sm" id="fsBtn" title="Fullscreen"></button></div>
       </div>
 
+      <button class="sound-banner" id="soundBanner" hidden></button>
+      <div class="whistle-flash" id="whistleFlash" hidden></div>
       <div id="board"></div>
       <div class="tabs" id="tabs"></div>
       <div id="view"></div>
@@ -35,13 +37,15 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/common.js"></script>
+  <script src="/whistle.js"></script>
   <script>
     const id = location.pathname.split('/')[2];
     let state = null;
     let tab = new URLSearchParams(location.hash.slice(1)).get('tab');
 
     document.getElementById('fsBtn').innerHTML = T.icon('expand');
-    document.getElementById('qrText').innerHTML = T.icon('phone') + '<span>Scan for<br>Live Results</span>';
+    const qrText = (online) => (document.getElementById('qrText').innerHTML = T.icon(online ? 'globe' : 'phone') + `<span>Scan for<br>Live Results<small>${online ? 'Works on any network' : 'Same Wi-Fi only'}</small></span>`);
+    qrText(false);
     document.getElementById('nav').innerHTML = `
       <a href="/" title="All tournaments">${T.icon('home')}<span class="lbl">All tournaments</span></a>
       <a href="/t/${id}/score" title="Edit scores">${T.icon('edit')}<span class="lbl">Edit scores</span></a>`;
@@ -90,15 +94,41 @@
       render();
     });
 
-    // QR code for spectators. If opened via localhost, point it at the laptop's Wi-Fi address instead.
-    (async () => {
+    // QR code for spectators. Prefer the public online link (works on mobile data);
+    // otherwise, if opened via localhost, use the laptop's Wi-Fi address.
+    function setQr(info) {
       let origin = location.origin;
-      if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-        const info = await fetch('/api/info').then((r) => r.json()).catch(() => ({ lan: [] }));
-        if (info.lan[0]) origin = info.lan[0];
-      }
+      const online = !!info.public;
+      if (online) origin = info.public;
+      else if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && info.lan && info.lan[0]) origin = info.lan[0];
       document.getElementById('qrImg').src = '/api/qr?url=' + encodeURIComponent(`${origin}/t/${id}`);
-    })();
+      qrText(online || location.protocol === 'https:');
+    }
+    fetch('/api/info').then((r) => r.json()).then(setQr).catch(() => setQr({}));
+    T.socket.on('info', (info) => setQr(info));
+
+    // Whistle: plays when a scorer presses start / pause / finish.
+    const soundBtn = document.getElementById('soundBtn');
+    const banner = document.getElementById('soundBanner');
+    function showSound() {
+      soundBtn.innerHTML = T.icon(Whistle.enabled ? 'sound' : 'mute');
+      // Browsers block sound until someone taps the page once.
+      banner.hidden = !(Whistle.enabled && !Whistle.ready);
+      banner.innerHTML = T.icon('sound') + ' Tap here to turn on the whistle sound';
+    }
+    soundBtn.onclick = (e) => { e.stopPropagation(); Whistle.enabled = !Whistle.enabled; Whistle.unlock(); setTimeout(showSound, 100); };
+    document.addEventListener('pointerdown', () => { Whistle.unlock(); setTimeout(showSound, 100); });
+    showSound();
+    const LABEL = { start: 'START', pause: 'PAUSE', finish: 'FULL TIME' };
+    T.socket.on('whistle', (w) => {
+      Whistle.play(w.kind);
+      const f = document.getElementById('whistleFlash');
+      f.innerHTML = `${T.icon('sound')}<span>${T.esc(w.court || 'Match')}</span><b>${LABEL[w.kind] || ''}</b>`;
+      f.className = 'whistle-flash ' + w.kind;
+      f.hidden = false;
+      clearTimeout(f._t);
+      f._t = setTimeout(() => (f.hidden = true), 2500);
+    });
 
     document.getElementById('fsBtn').addEventListener('click', () => {
       if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();

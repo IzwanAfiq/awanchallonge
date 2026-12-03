@@ -1,15 +1,19 @@
 {
   "name": "pnc-roboarena",
   "version": "1.0.0",
-  "description": "Live tournament bracket system with phone score entry and match timers",
+  "description": "PNC RoboArena: live tournament brackets with phone scoring, match timers and court scorer PINs",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "offline": "node server.js --offline"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "license": "MIT",
   "dependencies": {
+    "cloudflared": "0.7.3",
     "express": "^5.1.0",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1"

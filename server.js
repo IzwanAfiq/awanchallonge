@@ -7,11 +7,15 @@ const express = require('express');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const Store = require('./lib/store');
+const { startTunnel } = require('./lib/tunnel');
 const Auth = require('./lib/auth');
 const { permission, courtPins } = Auth;
 const { createTournament, applyAction, standings } = require('./lib/bracket');
 
 const PORT = Number(process.env.PORT) || 3000;
+// Online mode (public link for guests on any network) is on unless --offline or OFFLINE=1.
+const ONLINE = !process.argv.includes('--offline') && !process.env.OFFLINE;
+let publicUrl = null;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'db.json');
 
 const store = new Store(DATA_FILE);
@@ -164,7 +168,7 @@ app.get('/api/info', (req, res) => {
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) if (a.family === 'IPv4' && !a.internal) addrs.push(`http://${a.address}:${PORT}`);
   }
-  res.json({ lan: addrs });
+  res.json({ lan: addrs, public: publicUrl });
 });
 
 io.on('connection', (socket) => {
@@ -187,6 +191,8 @@ io.on('connection', (socket) => {
     const session = auth.session(msg.token);
     const denied = permission(session, t, msg.type, msg.payload || {});
     if (denied) return reply({ ok: false, error: denied, auth: !session });
+    const m = t.matches.find((x) => x.id === (msg.payload || {}).matchId);
+    const wasRunning = !!(m && m.timer.startedAt);
     try {
       applyAction(t, msg.type, msg.payload || {});
     } catch (e) {
@@ -194,12 +200,20 @@ io.on('connection', (socket) => {
     }
     store.save();
     broadcast(t);
-    reply({ ok: true });
+    // Referee whistle on the big screen: start (1), pause (2), finish (long + short).
+    let whistle = null;
+    if (msg.type === 'timerStart' && !wasRunning) whistle = 'start';
+    else if (msg.type === 'timerPause' && wasRunning) whistle = 'pause';
+    else if (msg.type === 'finish') whistle = 'finish';
+    if (whistle) io.to(t.id).emit('whistle', { kind: whistle, matchId: m.id, court: m.court, from: socket.id });
+    reply({ ok: true, whistle });
   });
 });
 
+let tunnel = null;
 function shutdown() {
   store.flush();
+  if (tunnel) tunnel.stop();
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
@@ -211,4 +225,17 @@ server.listen(PORT, '0.0.0.0', () => {
     for (const a of list || []) if (a.family === 'IPv4' && !a.internal) console.log(`  On your phone (same Wi-Fi): http://${a.address}:${PORT}`);
   }
   console.log(`  Organiser: sign in as ${auth.id}. Court scorers: PIN 1111 for Court 1, 2222 for Court 2, ...`);
+  if (!ONLINE) return console.log('  Offline mode: only devices on the same Wi-Fi can connect.');
+  console.log('  Creating online link for guests on any network...');
+  startTunnel(PORT, (url) => {
+    publicUrl = url;
+    io.emit('info', { public: url });
+    console.log('');
+    console.log(`  ONLINE LINK (works on mobile data, anywhere): ${url}`);
+    console.log('  The QR code on the live display now uses this link.');
+    console.log('');
+  }, () => {
+    publicUrl = null;
+    io.emit('info', { public: null });
+  }).then((t) => (tunnel = t)).catch((e) => console.log('  Could not create online link:', e.message, '- Wi-Fi only for now.'));
 });

@@ -10,6 +10,8 @@ A lightweight tournament bracket system, inspired by [evroon/bracket](https://gi
 - **Only the organiser can edit:** creating, scoring and deleting require signing in with the organiser ID and password. Everyone else gets view-only pages.
 - **Court scorers:** each court has its own PIN (Court 1 = `1111`, Court 2 = `2222`, and so on). Several scorers can enter scores at the same time, but each one can only score and run the clock for matches on their own court.
 - **Courts & schedule:** set the number of courts, a start time and a break, and matches are given a court and start time automatically. You can change them per match.
+- **Online link for guests:** `npm start` also creates a free public link (Cloudflare quick tunnel, no account needed), so the QR code works on mobile data and any network, not just your Wi-Fi.
+- **Referee whistle:** one whistle when the clock starts, two when it's paused, and a long + short whistle when a match finishes. It plays on the scorer's phone and on the live display.
 - Neon esports-style interface that works on a TV, a laptop and a phone.
 
 ## Run it
@@ -37,6 +39,28 @@ Tournament server running on http://localhost:3000
 3. Spectators scan the QR code on the display to follow live results on their phones (same Wi-Fi).
 4. On your phone, open the tournament's **Score** page and tap the 🔒 lock to sign in. You stay signed in on that phone for 30 days.
 5. Pick a match → **▶ Start** the clock → tap points → **✅ Finish match**.
+
+## Online link (guests on any network)
+
+When the laptop has internet, `npm start` prints an extra line:
+
+```
+  ONLINE LINK (works on mobile data, anywhere): https://some-random-words.trycloudflare.com
+```
+
+The QR code on the live display switches to this link automatically (it says "Works on any network" under it). Scorers can use it too. The link changes every time you start the server, so always scan the QR code shown on the display. Keep the laptop running and online during the event, because the link goes through it.
+
+If there's no internet at the venue, the app still works over Wi-Fi as before. To skip the online link, run `npm run offline`.
+
+## Whistle sound
+
+| Button pressed | Whistle |
+|---|---|
+| ▶ Start | one blast |
+| ⏸ Pause | two short blasts |
+| ✅ Finish | one long blast + one short blast |
+
+On the live display, tap the yellow "Tap here to turn on the whistle sound" bar once, because browsers block sound until someone taps the page. Use the 🔊 button on the display or the scorer's phone to mute or unmute.
 
 ## Court scorer PINs
 

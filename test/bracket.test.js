@@ -78,3 +78,9 @@ test('courts and times are scheduled per round', () => {
   assert.deepStrictEqual(r2.map((m) => m.time), ['13:15', '13:15']);
   assert.throws(() => createTournament({ name: 'x', format: 'round_robin', teamNames: names(2), durationSec: 60, startTime: '25:00' }), /Start time/);
 });
+
+test('only real quick-tunnel links are accepted', () => {
+  const { isTunnelUrl } = require('../lib/tunnel');
+  assert.strictEqual(isTunnelUrl('https://bold-river-sky-moon.trycloudflare.com'), true);
+  assert.strictEqual(isTunnelUrl('https://api.trycloudflare.com'), false);
+});

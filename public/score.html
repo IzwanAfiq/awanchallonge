@@ -18,6 +18,7 @@
       <a class="icon-btn" id="backLink" href="#" aria-label="Back"></a>
       <h1 id="title" class="title-italic">Loading…</h1>
       <a class="icon-btn" id="displayLink" href="#" aria-label="Live display"></a>
+      <button class="icon-btn" id="soundBtn" aria-label="Whistle sound on or off"></button>
       <button class="icon-btn" id="authBtn" aria-label="Sign in or out"></button>
     </div>
     <div id="view"></div>
@@ -38,6 +39,7 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/common.js"></script>
+  <script src="/whistle.js"></script>
   <script>
     const tid = location.pathname.split('/')[2];
     const view = document.getElementById('view');
@@ -84,6 +86,10 @@
       render();
     }
     document.getElementById('authBtn').onclick = () => (signedIn() ? doSignOut() : doSignIn());
+    const soundBtn = document.getElementById('soundBtn');
+    const showSound = () => { soundBtn.innerHTML = T.icon(Whistle.enabled ? 'sound' : 'mute'); soundBtn.title = Whistle.enabled ? 'Whistle on' : 'Whistle off'; };
+    soundBtn.onclick = () => { Whistle.enabled = !Whistle.enabled; Whistle.unlock(); showSound(); if (Whistle.enabled) Whistle.play('start'); };
+    showSound();
     T.me().then(async (s) => { session = s; await loadPins(); render(); });
 
     function render() {
@@ -206,6 +212,7 @@
     view.addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-act]');
       if (!btn || !t) return;
+      Whistle.unlock(); // browsers only allow sound that starts from a tap
       if (!signedIn()) return doSignIn();
       const m = t.matches.find((x) => x.id === selected());
       if (!m || !canEdit(m)) return;
@@ -231,6 +238,7 @@
       }
       btn.disabled = true;
       const res = await T.action(tid, act, p);
+      if (res.ok && res.whistle) Whistle.play(res.whistle);
       btn.disabled = false;
       if (!res.ok) {
         T.toast(res.error);
