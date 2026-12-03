@@ -461,3 +461,8 @@ dialog::backdrop { background: rgba(5, 3, 20, 0.75); backdrop-filter: blur(3px);
   .p-handle { display: none; }
   .p-btns { margin-left: auto; }
 }
+/* Double elimination */
+.lb-round h3 { background: rgba(244, 63, 94, 0.25); border-color: rgba(251, 113, 133, 0.45); }
+.lb-round .round-body { justify-content: space-around; }
+.gf-round h3 { background: rgba(245, 158, 11, 0.28); border-color: rgba(251, 191, 36, 0.55); }
+.lb-round .slot::before, .gf-round .slot::before { display: none; }

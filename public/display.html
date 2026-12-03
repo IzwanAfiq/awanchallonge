@@ -62,7 +62,7 @@
     T.socket.on('state', (s) => { state = s; T.setCurrent(s.tournament); render(); });
 
     function tabsFor(t) {
-      if (t.format === 'single_elim') return [['bracket', 'bracket', 'Bracket'], ['schedule', 'calendar', 'Schedule'], ['results', 'chart', 'Results']];
+      if (t.format === 'single_elim' || t.format === 'double_elim') return [['bracket', 'bracket', 'Bracket'], ['schedule', 'calendar', 'Schedule'], ['results', 'chart', 'Results']];
       if (t.format === 'group_ko') return [['groups', 'users', 'Groups'], ['bracket', 'bracket', 'Knockout'], ['schedule', 'calendar', 'Schedule'], ['results', 'chart', 'Results']];
       return [['standings', 'chart', 'Standings'], ['matches', 'list', 'Matches'], ['schedule', 'calendar', 'Schedule'], ['results', 'check', 'Results']];
     }
@@ -93,6 +93,10 @@
       else v.innerHTML = T.renderResults(t, state.placings);
     }
 
+    window.addEventListener('hashchange', () => {
+      const h = new URLSearchParams(location.hash.slice(1)).get('tab');
+      if (h && h !== tab && state) { tab = h; render(); }
+    });
     document.getElementById('tabs').addEventListener('click', (e) => {
       const b = e.target.closest('[data-tab]');
       if (!b) return;

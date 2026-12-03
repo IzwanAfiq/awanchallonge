@@ -40,7 +40,7 @@
     let picked = null; // team id selected for a swap
     let saving = false;
     let pins = null;
-    const FORMAT = { single_elim: 'Knockout', round_robin: 'Round robin', group_ko: 'Groups, then knockout' };
+    const FORMAT = { single_elim: 'Knockout', double_elim: 'Double elimination', round_robin: 'Round robin', group_ko: 'Groups, then knockout' };
 
     document.getElementById('headIco').innerHTML = T.icon('users');
     document.getElementById('nav').innerHTML = `
@@ -71,6 +71,7 @@
       return {
         name: tt.name, format: tt.format, durationSec: tt.durationSec, courts: tt.courts, startTime: tt.startTime || '',
         breakMin: tt.breakMin || 0, groups: tt.groups || 1, advance: tt.advance || 2, thirdPlace: !!tt.thirdPlace, fifthPlace: !!tt.fifthPlace,
+        grandFinalReset: tt.grandFinalReset !== false,
         teams: tt.teams.map((tm) => ({ id: tm.id, name: tm.name, group: tm.group })),
         ...patch,
       };
@@ -309,6 +310,9 @@
             <div><label for="sGroups">Number of groups</label><input id="sGroups" type="number" min="1" max="16" value="${tt.groups || 2}" inputmode="numeric" ${L}></div>
             <div><label for="sAdvance">Teams going through from each group</label><input id="sAdvance" type="number" min="1" max="16" value="${tt.advance || 2}" inputmode="numeric" ${L}></div>
           </div>
+          <div id="sDeOpts">
+            <label class="check"><input id="sReset" type="checkbox" ${tt.grandFinalReset !== false ? 'checked' : ''} ${L}> Grand final reset <span class="muted">(if the losers-bracket team wins the grand final, play once more so both teams have lost once)</span></label>
+          </div>
           <div id="sPlaceOpts">
             <label class="check"><input id="sThird" type="checkbox" ${tt.thirdPlace ? 'checked' : ''} ${L}> 3rd place match <span class="muted">(the two semi-final losers)</span></label>
             <label class="check"><input id="sFifth" type="checkbox" ${tt.fifthPlace ? 'checked' : ''} ${L}> 5th place playoff <span class="muted">(quarter-final losers play two games, the winners play for 5th)</span></label>
@@ -324,7 +328,8 @@
       const fmt = document.getElementById('sFormat');
       const sync = () => {
         document.getElementById('sGroupOpts').hidden = fmt.value !== 'group_ko';
-        document.getElementById('sPlaceOpts').hidden = fmt.value === 'round_robin';
+        document.getElementById('sPlaceOpts').hidden = fmt.value === 'round_robin' || fmt.value === 'double_elim';
+        document.getElementById('sDeOpts').hidden = fmt.value !== 'double_elim';
       };
       fmt.onchange = sync;
       sync();
@@ -335,6 +340,7 @@
           name: v('sName'), format: v('sFormat'),
           durationSec: (+v('sMins') || 0) * 60 + (+v('sSecs') || 0),
           groups: +v('sGroups') || 2, advance: +v('sAdvance') || 2,
+          grandFinalReset: document.getElementById('sReset').checked,
           thirdPlace: document.getElementById('sThird').checked, fifthPlace: document.getElementById('sFifth').checked,
           courts: +v('sCourts') || 1, startTime: v('sStart'), breakMin: +v('sBreak') || 0,
         };

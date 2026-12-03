@@ -163,3 +163,67 @@ test('setup validation', () => {
   assert.throws(() => updateSetup(t, { format: 'group_ko', groups: 2, advance: 3 }), /at most 2/);
   assert.throws(() => updateSetup(t, { teams: [{ name: 'A' }, { name: 'a' }] }), /twice/);
 });
+
+// Play every game that is ready, with `pick` choosing the winner ('A' or 'B').
+function playAll(t, pick) {
+  for (let guard = 0; guard < 500; guard++) {
+    const m = t.matches.find((x) => x.status === 'pending' && x.teamA && x.teamB);
+    if (!m) return;
+    const a = pick(m) === 'A';
+    applyAction(t, 'setScore', { matchId: m.id, scoreA: a ? 2 : 1, scoreB: a ? 1 : 2 });
+    applyAction(t, 'finish', { matchId: m.id });
+  }
+  throw new Error('did not finish');
+}
+
+test('double elimination: everyone but the champion loses exactly twice (2 to 20 teams)', () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  for (let n = 2; n <= 20; n++) {
+    for (const reset of [true, false]) {
+      for (let run = 0; run < 4; run++) {
+        const t = createTournament({ name: 'x', format: 'double_elim', teamNames: names(n), durationSec: 60, grandFinalReset: reset });
+        playAll(t, () => (rnd() < 0.5 ? 'A' : 'B'));
+        const left = t.matches.filter((m) => m.status === 'pending' || m.status === 'live');
+        assert.strictEqual(left.length, 0, `${n} teams: ${left.length} games stuck`);
+        const losses = new Map(t.teams.map((tm) => [tm.id, 0]));
+        for (const m of t.matches) if (m.status === 'done') losses.set(m.winner === m.teamA ? m.teamB : m.teamA, losses.get(m.winner === m.teamA ? m.teamB : m.teamA) + 1);
+        const p = placings(t);
+        const champ = p.find((x) => x.place === 1).teamId;
+        for (const [tid, l] of losses) {
+          if (tid === champ) assert.ok(l <= (reset ? 1 : 1), `${n}: champion lost ${l}`);
+          else if (!reset && tid === p.find((x) => x.place === 2).teamId) assert.ok(l === 1 || l === 2);
+          else assert.strictEqual(l, 2, `${n} teams, reset=${reset}: a team lost ${l} times`);
+        }
+      }
+    }
+  }
+});
+
+test('double elimination: grand final reset only when the losers-bracket team wins', () => {
+  // Winners-bracket team (slot A) wins the grand final: no reset game.
+  let t = createTournament({ name: 'x', format: 'double_elim', teamNames: names(4), durationSec: 60 });
+  playAll(t, () => 'A');
+  const reset = () => t.matches.find((m) => m.label === 'Grand Final (reset)');
+  assert.strictEqual(reset().status, 'bye');
+  assert.strictEqual(placings(t)[0].teamId, t.matches.find((m) => m.label === 'Grand Final').winner);
+  assert.deepStrictEqual(placings(t).map((x) => x.place), [1, 2, 3, 4]);
+  // Losers-bracket team wins the first grand final: reset is played.
+  t = createTournament({ name: 'x', format: 'double_elim', teamNames: names(4), durationSec: 60 });
+  playAll(t, (m) => (m.stage === 'gf' && m.round === 1 ? 'B' : 'A'));
+  assert.strictEqual(reset().status, 'done');
+  // Reopening the grand final is blocked once the reset has been played.
+  assert.throws(() => applyAction(t, 'reopen', { matchId: t.matches.find((m) => m.label === 'Grand Final').id }), /already started/);
+});
+
+test('double elimination: losers drop into the losers bracket', () => {
+  const t = createTournament({ name: 'x', format: 'double_elim', teamNames: names(8), durationSec: 60 });
+  const w1 = t.matches.filter((m) => m.stage === 'ko' && m.round === 1);
+  w1.forEach((m) => finishWith(t, m, 1, 0));
+  const l1 = t.matches.filter((m) => m.stage === 'lb' && m.round === 1);
+  const losers = new Set(w1.map((m) => m.teamB));
+  assert.ok(l1.every((m) => losers.has(m.teamA) && losers.has(m.teamB)));
+  // Times: losers games come after the winners games that feed them.
+  const order = (m) => m.order;
+  assert.ok(l1.every((m) => order(m) > order(w1[0])));
+});

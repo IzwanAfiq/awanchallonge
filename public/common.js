@@ -92,10 +92,25 @@
     const ko = t.matches.filter((m) => stageOf(t, m) === 'ko');
     const total = Math.max(...ko.map((m) => m.round));
     const left = total - round;
+    if (t.format === 'double_elim') {
+      if (left === 0) return 'Winners Final';
+      if (left === 1) return singular ? 'Winners Semifinal' : 'Winners Semifinals';
+      return 'Winners Round ' + round;
+    }
     if (left === 0) return 'Final';
     if (left === 1) return singular ? 'Semifinal' : 'Semifinals';
     if (left === 2) return singular ? 'Quarterfinal' : 'Quarterfinals';
     return 'Round of ' + 2 ** (left + 1);
+  }
+  // Losers bracket (double elimination): "Losers Round 1" ... "Losers Final".
+  // Rounds made up only of byes are skipped, so numbering follows the games actually played.
+  function lbRoundName(t, round) {
+    const lb = t.matches.filter((m) => m.stage === 'lb');
+    const total = Math.max(...lb.map((m) => m.round));
+    if (round === total) return 'Losers Final';
+    const played = [...new Set(lb.filter((m) => m.status !== 'bye').map((m) => m.round))].sort((a, b) => a - b);
+    const pos = played.indexOf(round);
+    return 'Losers Round ' + (pos >= 0 ? pos + 1 : round);
   }
   function roundName(t, round) {
     if (t.format !== 'single_elim' && t.matches.some((m) => m.round === round && stageOf(t, m) === 'group')) return 'Round ' + String(round).padStart(2, '0');
@@ -104,8 +119,9 @@
   // Label for one match: "Group A · Round 01", "Semifinals", "3rd place", ...
   function matchLabel(t, m) {
     const st = stageOf(t, m);
-    if (st === 'placement') return m.label;
+    if (st === 'placement' || st === 'gf') return m.label;
     if (st === 'ko') return koRoundName(t, m.round);
+    if (st === 'lb') return lbRoundName(t, m.round);
     const rn = 'Round ' + String(m.round).padStart(2, '0');
     return t.format === 'group_ko' && m.group !== null && m.group !== undefined ? `${groupName(m.group)} · ${rn}` : rn;
   }
@@ -116,9 +132,12 @@
       const same = t.matches.filter((x) => x.label === m.label);
       return same.length > 1 ? `${m.label} game ${same.indexOf(m) + 1}` : m.label;
     }
-    const same = t.matches.filter((x) => stageOf(t, x) === st && x.round === m.round);
-    const name = koRoundName(t, m.round, true);
-    return same.length > 1 ? `${name} ${m.index + 1}` : name;
+    if (st === 'gf') return m.label;
+    const same = t.matches.filter((x) => stageOf(t, x) === st && x.round === m.round && x.status !== 'bye').sort((a, b) => a.index - b.index);
+    const name = st === 'lb' ? lbRoundName(t, m.round) : koRoundName(t, m.round, true);
+    if (same.length <= 1) return name;
+    const n = same.indexOf(m) + 1 || m.index + 1;
+    return /\d$/.test(name) ? `${name} · Game ${n}` : `${name} ${n}`;
   }
   // What fills an empty slot: "1st Group A", "Loser of Semifinal 1", ...
   function srcLabel(t, src) {
@@ -215,7 +234,27 @@
     const placeHtml = place.length
       ? `<div class="section-title" style="margin-top:8px">${icon('trophy')} Placement games</div><div class="round-grid">${place.map((m) => `<section class="glass round-card ${m.status === 'done' ? 'complete' : ''}"><h3>${esc(matchShort(t, m))}</h3>${matchCard(t, m)}</section>`).join('')}</div>`
       : '';
+    if (t.format === 'double_elim') return `<div class="section-title">${icon('bracket')} Winners bracket</div><div class="bracket">${cols.join('')}</div>${renderLosers(t)}`;
     return `<div class="bracket">${cols.join('')}${champ}</div>${placeHtml}`;
+  }
+
+  // Double elimination: losers bracket columns, then the grand final (and reset if played).
+  function renderLosers(t) {
+    const lb = t.matches.filter((m) => m.stage === 'lb');
+    const rounds = [...new Set(lb.map((m) => m.round))].sort((a, b) => a - b);
+    const cols = rounds.map((r) => {
+      const ms = lb.filter((m) => m.round === r).sort((a, b) => a.index - b.index);
+      const shown = ms.filter((m) => m.status !== 'bye');
+      if (!shown.length) return '';
+      return `<div class="round lb-round"><h3>${lbRoundName(t, r)}</h3><div class="round-body">${shown.map((m) => `<div class="slot">${matchCard(t, m)}</div>`).join('')}</div></div>`;
+    }).join('');
+    const gf = t.matches.filter((m) => m.stage === 'gf' && m.status !== 'bye').sort((a, b) => a.round - b.round);
+    const reset = t.matches.find((m) => m.stage === 'gf' && m.round === 2);
+    const decider = reset && reset.status === 'done' ? reset : t.matches.find((m) => m.stage === 'gf' && m.round === 1 && m.status === 'done' && (!reset || reset.status === 'bye'));
+    const champ = decider && decider.winner ? `<div class="round champion"><h3>Champion</h3><div class="round-body"><div class="slot"><div class="champ">${icon('trophy')}<span>${esc(teamName(t, decider.winner))}</span></div></div></div></div>` : '';
+    const gfCols = gf.map((m) => `<div class="round gf-round"><h3>${esc(m.label)}</h3><div class="round-body"><div class="slot">${matchCard(t, m)}</div></div></div>`).join('');
+    return (cols ? `<div class="section-title" style="margin-top:6px">${icon('bracket')} Losers bracket <span class="muted" style="font-size:13px;font-weight:500">lose here and you're out</span></div><div class="bracket">${cols}</div>` : '')
+      + `<div class="section-title" style="margin-top:6px">${icon('trophy')} Grand final${reset ? ' <span class="muted" style="font-size:13px;font-weight:500">a reset game is played if the losers-bracket team wins</span>' : ''}</div><div class="bracket">${gfCols}${champ}</div>`;
   }
 
   // Group stage: one card per group with its table (qualifying places highlighted) and games.

@@ -37,7 +37,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/common.js"></script>
   <script>
-    const FORMAT = { single_elim: 'Knockout', round_robin: 'Round robin' };
+    const FORMAT = { single_elim: 'Knockout', round_robin: 'Round robin', group_ko: 'Groups + knockout', double_elim: 'Double elimination' };
     let signedIn = false;
     let list = [];
 
@@ -102,7 +102,7 @@
         <input id="name" required maxlength="100" placeholder="e.g. Futsal Cup 2026">
         <div class="grid-2">
           <div><label for="format">Format</label>
-            <select id="format"><option value="single_elim">Single elimination (knockout)</option><option value="round_robin">Round robin (league)</option><option value="group_ko">Groups, then knockout</option></select></div>
+            <select id="format"><option value="single_elim">Single elimination (knockout)</option><option value="round_robin">Round robin (league)</option><option value="double_elim">Double elimination</option><option value="group_ko">Groups, then knockout</option></select></div>
           <div><label>Time limit per match</label>
             <div class="row" style="flex-wrap:nowrap"><input id="mins" type="number" min="0" max="360" value="10" inputmode="numeric" aria-label="Minutes"><span class="muted">min</span><input id="secs" type="number" min="0" max="59" value="0" inputmode="numeric" aria-label="Seconds"><span class="muted">sec</span></div></div>
         </div>
@@ -117,6 +117,9 @@
           <div><label for="groups">Number of groups</label><input id="groups" type="number" min="1" max="16" value="2" inputmode="numeric"></div>
           <div><label for="advance">Teams going through from each group</label><input id="advance" type="number" min="1" max="16" value="2" inputmode="numeric"></div>
         </div>
+        <div id="deOpts" hidden>
+          <label class="check"><input id="gfReset" type="checkbox" checked> Grand final reset <span class="muted">(if the losers-bracket team wins the grand final, play once more)</span></label>
+        </div>
         <div id="placeOpts">
           <label class="check"><input id="third" type="checkbox"> Play a 3rd place match</label>
           <label class="check"><input id="fifth" type="checkbox"> Play a 5th place playoff</label>
@@ -128,7 +131,8 @@
       const fmt = document.getElementById('format');
       const syncFmt = () => {
         document.getElementById('groupOpts').hidden = fmt.value !== 'group_ko';
-        document.getElementById('placeOpts').hidden = fmt.value === 'round_robin';
+        document.getElementById('placeOpts').hidden = fmt.value === 'round_robin' || fmt.value === 'double_elim';
+        document.getElementById('deOpts').hidden = fmt.value !== 'double_elim';
       };
       fmt.addEventListener('change', syncFmt);
       syncFmt();
@@ -140,6 +144,7 @@
           durationSec: (+v('mins') || 0) * 60 + (+v('secs') || 0),
           courts: +v('courts') || 1, startTime: v('start'), breakMin: +v('brk') || 0,
           groups: +v('groups') || 2, advance: +v('advance') || 2,
+          grandFinalReset: document.getElementById('gfReset').checked,
           thirdPlace: document.getElementById('third').checked, fifthPlace: document.getElementById('fifth').checked,
           teams: v('teams').split('\n'), randomize: document.getElementById('randomize').checked,
         };

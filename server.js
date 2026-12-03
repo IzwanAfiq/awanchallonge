@@ -148,6 +148,7 @@ app.post('/api/tournaments', (req, res) => {
       advance: b.advance,
       thirdPlace: b.thirdPlace,
       fifthPlace: b.fifthPlace,
+      grandFinalReset: b.grandFinalReset,
     });
     t.courtPins = Object.fromEntries(courtPins(t).map((c) => [c.court, c.pin]));
     store.put(t);
@@ -169,6 +170,7 @@ app.put('/api/tournaments/:id/setup', (req, res) => {
     const r = updateSetup(t, {
       name: b.name, format: b.format, durationSec: b.durationSec, courts: b.courts, startTime: b.startTime,
       breakMin: b.breakMin, groups: b.groups, advance: b.advance, thirdPlace: b.thirdPlace, fifthPlace: b.fifthPlace,
+      grandFinalReset: b.grandFinalReset,
       teams: Array.isArray(b.teams) ? b.teams : undefined,
     });
     // Keep a PIN for every court (new courts get the default 1111 / 2222 / ... pattern).
