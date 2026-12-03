@@ -80,6 +80,7 @@
           <div class="row">
             <a class="btn" href="/t/${t.id}">${T.icon('tv')} Live display</a>
             <a class="btn primary grow" href="/t/${t.id}/score">${T.icon('phone')} Score</a>
+            ${signedIn ? `<a class="btn" href="/t/${t.id}/manage" title="Manage participants and settings">${T.icon('users')} Manage</a>` : ''}
             ${signedIn ? `<button class="btn danger" data-del="${t.id}" data-name="${T.esc(t.name)}" title="Delete">✕</button>` : ''}
           </div>
         </div>`;
@@ -101,7 +102,7 @@
         <input id="name" required maxlength="100" placeholder="e.g. Futsal Cup 2026">
         <div class="grid-2">
           <div><label for="format">Format</label>
-            <select id="format"><option value="single_elim">Single elimination (knockout)</option><option value="round_robin">Round robin (league)</option></select></div>
+            <select id="format"><option value="single_elim">Single elimination (knockout)</option><option value="round_robin">Round robin (league)</option><option value="group_ko">Groups, then knockout</option></select></div>
           <div><label>Time limit per match</label>
             <div class="row" style="flex-wrap:nowrap"><input id="mins" type="number" min="0" max="360" value="10" inputmode="numeric" aria-label="Minutes"><span class="muted">min</span><input id="secs" type="number" min="0" max="59" value="0" inputmode="numeric" aria-label="Seconds"><span class="muted">sec</span></div></div>
         </div>
@@ -112,9 +113,25 @@
         </div>
         <label for="teams">Teams, one per line (in seed order for knockouts)</label>
         <textarea id="teams" placeholder="Team Harimau&#10;Team Helang&#10;Team Gajah&#10;Team Rusa"></textarea>
+        <div class="grid-2" id="groupOpts" hidden>
+          <div><label for="groups">Number of groups</label><input id="groups" type="number" min="1" max="16" value="2" inputmode="numeric"></div>
+          <div><label for="advance">Teams going through from each group</label><input id="advance" type="number" min="1" max="16" value="2" inputmode="numeric"></div>
+        </div>
+        <div id="placeOpts">
+          <label class="check"><input id="third" type="checkbox"> Play a 3rd place match</label>
+          <label class="check"><input id="fifth" type="checkbox"> Play a 5th place playoff</label>
+        </div>
         <label class="check"><input id="randomize" type="checkbox"> Shuffle teams randomly</label>
+        <p class="muted" style="font-size:13px;margin:10px 0 0">After creating, you can reorder teams, swap bracket positions and change groups on the Manage page until the first match starts.</p>
         <div class="row" style="margin-top:16px"><button class="btn primary" type="submit">${T.icon('trophy')} Create tournament</button></div>
       </form>`;
+      const fmt = document.getElementById('format');
+      const syncFmt = () => {
+        document.getElementById('groupOpts').hidden = fmt.value !== 'group_ko';
+        document.getElementById('placeOpts').hidden = fmt.value === 'round_robin';
+      };
+      fmt.addEventListener('change', syncFmt);
+      syncFmt();
       document.getElementById('create').addEventListener('submit', async (e) => {
         e.preventDefault();
         const v = (id) => document.getElementById(id).value;
@@ -122,13 +139,15 @@
           name: v('name'), format: v('format'),
           durationSec: (+v('mins') || 0) * 60 + (+v('secs') || 0),
           courts: +v('courts') || 1, startTime: v('start'), breakMin: +v('brk') || 0,
+          groups: +v('groups') || 2, advance: +v('advance') || 2,
+          thirdPlace: document.getElementById('third').checked, fifthPlace: document.getElementById('fifth').checked,
           teams: v('teams').split('\n'), randomize: document.getElementById('randomize').checked,
         };
         const r = await T.api('/api/tournaments', { method: 'POST', body: JSON.stringify(body) });
         const j = await r.json();
         if (r.status === 401) { signedIn = false; renderAll(); return T.toast('Please sign in again'); }
         if (!r.ok) return T.toast(j.error || 'Failed');
-        location.href = '/t/' + j.id;
+        location.href = '/t/' + j.id + '/manage';
       });
     }
 

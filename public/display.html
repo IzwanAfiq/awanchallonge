@@ -52,16 +52,19 @@
     document.getElementById('nav').innerHTML = `
       <a href="/" title="All tournaments">${T.icon('home')}<span class="lbl">All tournaments</span></a>
       <a href="/t/${id}/score" title="Edit scores">${T.icon('edit')}<span class="lbl">Edit scores</span></a>`;
+    // Organiser only: link to the Manage page.
+    T.isSignedIn().then((admin) => {
+      if (admin) document.getElementById('nav').insertAdjacentHTML('beforeend', `<a href="/t/${id}/manage" title="Manage">${T.icon('users')}<span class="lbl">Manage</span></a>`);
+    });
 
     T.socket.on('connect', () => T.socket.emit('join', id));
     T.socket.on('deleted', () => { document.getElementById('title').textContent = 'Tournament not found'; document.getElementById('view').innerHTML = '<a href="/">Back to all tournaments</a>'; });
     T.socket.on('state', (s) => { state = s; T.setCurrent(s.tournament); render(); });
 
     function tabsFor(t) {
-      const list = t.format === 'single_elim'
-        ? [['bracket', 'bracket', 'Bracket'], ['schedule', 'calendar', 'Schedule'], ['results', 'chart', 'Results']]
-        : [['standings', 'chart', 'Standings'], ['matches', 'list', 'Matches'], ['schedule', 'calendar', 'Schedule'], ['results', 'check', 'Results']];
-      return list;
+      if (t.format === 'single_elim') return [['bracket', 'bracket', 'Bracket'], ['schedule', 'calendar', 'Schedule'], ['results', 'chart', 'Results']];
+      if (t.format === 'group_ko') return [['groups', 'users', 'Groups'], ['bracket', 'bracket', 'Knockout'], ['schedule', 'calendar', 'Schedule'], ['results', 'chart', 'Results']];
+      return [['standings', 'chart', 'Standings'], ['matches', 'list', 'Matches'], ['schedule', 'calendar', 'Schedule'], ['results', 'check', 'Results']];
     }
 
     function render() {
@@ -83,10 +86,11 @@
       document.getElementById('tabs').innerHTML = tabs.map(([k, ic, label]) => `<button class="tab ${k === tab ? 'active' : ''}" data-tab="${k}">${T.icon(ic)}${label}</button>`).join('');
       const v = document.getElementById('view');
       if (tab === 'bracket') v.innerHTML = T.renderBracket(t);
+      else if (tab === 'groups') v.innerHTML = T.renderGroups(t, state.groups);
       else if (tab === 'standings') v.innerHTML = T.renderStandings(t, state.standings);
       else if (tab === 'matches') v.innerHTML = T.renderRounds(t);
       else if (tab === 'schedule') v.innerHTML = T.renderSchedule(t);
-      else v.innerHTML = T.renderResults(t);
+      else v.innerHTML = T.renderResults(t, state.placings);
     }
 
     document.getElementById('tabs').addEventListener('click', (e) => {

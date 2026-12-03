@@ -5,7 +5,9 @@ A lightweight tournament bracket system, inspired by [evroon/bracket](https://gi
 - **Phone scoring, live:** organisers open the scoring page on their phones and tap big **+1 / +2 / +3 / −1** buttons. Every screen updates instantly over WebSockets.
 - **Match time limits:** each match has a countdown clock (start, pause, ±10s, ±1m, reset). It turns amber in the last 30 seconds and flashes red with overtime (`+0:12`) when time is up. Phones vibrate when the clock hits zero.
 - **Big-screen display:** put `/t/<id>` on a TV or projector. It shows live matches with large scores and timers, plus the full bracket or league table. It has a **QR code** button so scorers can join from their phones.
-- **Formats:** single elimination (knockout, automatic byes and seeding) and round robin (league table: 3 points for a win, 1 for a draw, ranked by points, then score difference, then points scored).
+- **Formats:** single elimination (knockout, automatic byes and seeding), round robin (league table: 3 points for a win, 1 for a draw, ranked by points, then score difference, then points scored), and **groups then knockout** (round-robin groups; the top teams of each group fill the knockout bracket automatically).
+- **Placement games:** optional 3rd place match (semi-final losers) and 5th place playoff (quarter-final losers play two games, the winners play for 5th). The Results tab shows final placings.
+- **Manage tab (organiser):** add, rename, remove and reorder participants, shuffle, swap bracket positions or move teams between groups by tapping (or dragging), and change all settings. Everything is editable until the first match starts; then teams and format lock and only renames, the name and the time limit can change.
 - Winners advance automatically. A finished match can be reopened to fix a mistake, as long as the next match hasn't started.
 - **Only the organiser can edit:** creating, scoring and deleting require signing in with the organiser ID and password. Everyone else gets view-only pages.
 - **Court scorers:** each court has its own PIN (Court 1 = `1111`, Court 2 = `2222`, and so on). Several scorers can enter scores at the same time, but each one can only score and run the clock for matches on their own court.
@@ -97,6 +99,7 @@ For scoring over mobile data instead of Wi-Fi, deploy the app to any Node host (
 | `/`              | List, create, delete tournaments        |
 | `/t/<id>`        | Big-screen bracket / standings + timers |
 | `/t/<id>/score`  | Phone scoring                           |
+| `/t/<id>/manage` | Organiser: participants, positions, groups, settings, court PINs |
 
 ## Development
 

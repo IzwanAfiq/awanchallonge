@@ -82,14 +82,51 @@
   }
   const teamShield = (t, id) => shield(teamColor(t, id));
 
-  function roundName(t, round) {
-    if (t.format === 'round_robin') return 'Round ' + String(round).padStart(2, '0');
-    const total = Math.max(...t.matches.map((m) => m.round));
+  const GROUP_LETTERS = 'ABCDEFGHIJKLMNOP';
+  const groupName = (g) => 'Group ' + (GROUP_LETTERS[g] || g + 1);
+  const ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
+  const stageOf = (t, m) => m.stage || (t.format === 'single_elim' ? 'ko' : 'group');
+
+  // Knockout round names: Final, Semifinals, Quarterfinals, Round of 16, ...
+  function koRoundName(t, round, singular = false) {
+    const ko = t.matches.filter((m) => stageOf(t, m) === 'ko');
+    const total = Math.max(...ko.map((m) => m.round));
     const left = total - round;
     if (left === 0) return 'Final';
-    if (left === 1) return 'Semifinals';
-    if (left === 2) return 'Quarterfinals';
-    return 'Round ' + round;
+    if (left === 1) return singular ? 'Semifinal' : 'Semifinals';
+    if (left === 2) return singular ? 'Quarterfinal' : 'Quarterfinals';
+    return 'Round of ' + 2 ** (left + 1);
+  }
+  function roundName(t, round) {
+    if (t.format !== 'single_elim' && t.matches.some((m) => m.round === round && stageOf(t, m) === 'group')) return 'Round ' + String(round).padStart(2, '0');
+    return koRoundName(t, round);
+  }
+  // Label for one match: "Group A · Round 01", "Semifinals", "3rd place", ...
+  function matchLabel(t, m) {
+    const st = stageOf(t, m);
+    if (st === 'placement') return m.label;
+    if (st === 'ko') return koRoundName(t, m.round);
+    const rn = 'Round ' + String(m.round).padStart(2, '0');
+    return t.format === 'group_ko' && m.group !== null && m.group !== undefined ? `${groupName(m.group)} · ${rn}` : rn;
+  }
+  // Short name of a specific match, e.g. "Semifinal 2".
+  function matchShort(t, m) {
+    const st = stageOf(t, m);
+    if (st === 'placement') {
+      const same = t.matches.filter((x) => x.label === m.label);
+      return same.length > 1 ? `${m.label} game ${same.indexOf(m) + 1}` : m.label;
+    }
+    const same = t.matches.filter((x) => stageOf(t, x) === st && x.round === m.round);
+    const name = koRoundName(t, m.round, true);
+    return same.length > 1 ? `${name} ${m.index + 1}` : name;
+  }
+  // What fills an empty slot: "1st Group A", "Loser of Semifinal 1", ...
+  function srcLabel(t, src) {
+    if (!src) return null;
+    if (src.group !== undefined) return `${ordinal(src.rank)} ${groupName(src.group)}`;
+    const ref = t.matches.find((x) => x.id === (src.loser || src.winner));
+    if (!ref) return null;
+    return `${src.loser ? 'Loser' : 'Winner'} of ${matchShort(t, ref)}`;
   }
   const courtLabel = (m) => m.court || 'Main Court';
 
@@ -124,9 +161,11 @@
   function teamLine(t, m, side) {
     const id = side === 'A' ? m.teamA : m.teamB;
     const name = teamName(t, id);
-    const label = name ? esc(name) : m.status === 'bye' ? 'BYE' : 'TBD';
+    const src = side === 'A' ? m.srcA : m.srcB;
+    const dead = side === 'A' ? m.deadA : m.deadB;
+    const label = name ? esc(name) : dead ? 'BYE' : esc(srcLabel(t, src) || 'TBD');
     const lose = m.status === 'done' && m.winner && m.winner !== id;
-    return `<div class="tline ${name ? '' : 'tbd'} ${lose ? 'lose' : ''}">${teamShield(t, id)}<span class="tn">${label}</span>${scoreBox(m, side)}</div>`;
+    return `<div class="tline ${name ? '' : 'tbd'} ${lose ? 'lose' : ''}" data-team="${id || ''}">${teamShield(t, id)}<span class="tn">${label}</span>${scoreBox(m, side)}</div>`;
   }
 
   function chip(m) {
@@ -151,10 +190,12 @@
 
   /* ---------- views ---------- */
   function renderBracket(t) {
-    const rounds = [...new Set(t.matches.map((m) => m.round))].sort((a, b) => a - b);
+    const koMatches = t.matches.filter((m) => stageOf(t, m) === 'ko');
+    if (!koMatches.length) return '';
+    const rounds = [...new Set(koMatches.map((m) => m.round))].sort((a, b) => a - b);
     const last = rounds[rounds.length - 1];
     const cols = rounds.map((r) => {
-      const ms = t.matches.filter((m) => m.round === r).sort((a, b) => a.index - b.index);
+      const ms = koMatches.filter((m) => m.round === r).sort((a, b) => a.index - b.index);
       let body;
       if (r === last) body = `<div class="slot">${matchCard(t, ms[0])}</div>`;
       else {
@@ -164,13 +205,36 @@
         }
         body = pairs.join('');
       }
-      return `<div class="round"><h3>${roundName(t, r)}</h3><div class="round-body">${body}</div></div>`;
+      return `<div class="round"><h3>${koRoundName(t, r)}</h3><div class="round-body">${body}</div></div>`;
     });
-    const final = t.matches.find((m) => m.round === last);
+    const final = koMatches.find((m) => m.round === last);
     const champ = final && final.status === 'done' && final.winner
       ? `<div class="round champion"><h3>Champion</h3><div class="round-body"><div class="slot"><div class="champ">${icon('trophy')}<span>${esc(teamName(t, final.winner))}</span></div></div></div></div>`
       : '';
-    return `<div class="bracket">${cols.join('')}${champ}</div>`;
+    const place = t.matches.filter((m) => stageOf(t, m) === 'placement' && m.status !== 'bye').sort((a, b) => a.round - b.round || b.index - a.index);
+    const placeHtml = place.length
+      ? `<div class="section-title" style="margin-top:8px">${icon('trophy')} Placement games</div><div class="round-grid">${place.map((m) => `<section class="glass round-card ${m.status === 'done' ? 'complete' : ''}"><h3>${esc(matchShort(t, m))}</h3>${matchCard(t, m)}</section>`).join('')}</div>`
+      : '';
+    return `<div class="bracket">${cols.join('')}${champ}</div>${placeHtml}`;
+  }
+
+  // Group stage: one card per group with its table (qualifying places highlighted) and games.
+  function renderGroups(t, groups, opts = {}) {
+    if (!groups || !groups.length) return '';
+    return `<div class="group-grid">${groups.map((g) => {
+      const ms = t.matches.filter((m) => stageOf(t, m) === 'group' && m.group === g.group);
+      return `<section class="glass group-card">
+        <h3 class="group-head">${icon('users')} ${esc(g.name)}${g.complete ? '<span class="badge green">DONE</span>' : ''}</h3>
+        <table class="standings mini"><thead><tr><th>#</th><th class="l">Team</th><th>P</th><th>W/D/L</th><th>+/-</th><th>Pts</th></tr></thead>
+        <tbody>${g.rows.map((r, i) => `<tr class="${i < t.advance ? 'qual' : ''}">
+          <td><span class="rank">${i + 1}</span></td>
+          <td class="l"><span class="tcell">${teamShield(t, r.teamId)}<b>${esc(r.name)}</b>${i < t.advance && g.complete ? '<span class="q-tag">Q</span>' : ''}</span></td>
+          <td>${r.played}</td><td class="wdl"><span class="w">${r.won}</span>/<span class="d">${r.drawn}</span>/<span class="lo">${r.lost}</span></td>
+          <td>${r.diff > 0 ? '+' : ''}${r.diff}</td><td><b class="pts">${r.points}</b></td></tr>`).join('')}</tbody></table>
+        <p class="muted" style="font-size:12px;margin:6px 4px 10px">Top ${t.advance} go through to the knockout.</p>
+        ${ms.map((m) => matchCard(t, m, opts.link ? { link: opts.link(m) } : {})).join('')}
+      </section>`;
+    }).join('')}</div>`;
   }
 
   function medal(rank) {
@@ -204,7 +268,7 @@
       if (!ms.length) return '';
       const allDone = ms.every((m) => m.status === 'done');
       return `<section class="glass round-card ${allDone ? 'complete' : ''}">
-        <h3>${roundName(t, r)}${allDone ? `<span class="tick">${icon('check')}</span>` : ''}</h3>
+        <h3>${esc(matchLabel(t, ms[0]))}${allDone ? `<span class="tick">${icon('check')}</span>` : ''}</h3>
         ${ms.map((m) => matchCard(t, m, opts.link ? { link: opts.link(m) } : {})).join('')}
       </section>`;
     }).join('')}</div>`;
@@ -229,7 +293,7 @@
             <span class="vs">${m.status === 'pending' ? 'VS' : `${m.scoreA}-${m.scoreB}`}</span>
             <span class="tb"><span>${esc(teamName(t, m.teamB) || 'TBD')}</span>${teamShield(t, m.teamB)}</span>
           </span>
-          <span class="tag hide-sm">${esc(roundName(t, m.round))}</span>
+          <span class="tag hide-sm">${esc(matchLabel(t, m))}</span>
         </div>`).join('')}
       </section>`;
     }).join('')}</div>`;
@@ -261,13 +325,16 @@
     return rows.length ? `<div class="board">${rows.join('')}</div>` : '<div class="glass empty-state">No matches waiting. 🏁</div>';
   }
 
-  function renderResults(t) {
+  function renderResults(t, placings = []) {
     const ms = t.matches.filter((m) => m.status === 'done').sort((a, b) => b.round - a.round || (b.time || '').localeCompare(a.time || ''));
     if (!ms.length) return '<div class="glass empty-state">No results yet.</div>';
-    return `<div class="results">${ms.map((m) => `
+    const podium = placings.length
+      ? `<div class="glass podium">${placings.map((p) => `<div class="place p${p.place}"><span class="pnum">${ordinal(p.place)}</span>${teamShield(t, p.teamId)}<b>${esc(teamName(t, p.teamId))}</b></div>`).join('')}</div>`
+      : '';
+    return podium + `<div class="results">${ms.map((m) => `
       <div class="result-row glass">
         <span class="rt ${m.winner === m.teamA ? 'win' : ''}">${teamShield(t, m.teamA)}<span>${esc(teamName(t, m.teamA))}</span></span>
-        <span class="rs">${m.scoreA} – ${m.scoreB}</span>
+        <span class="rs" title="${esc(matchLabel(t, m))}">${m.scoreA} – ${m.scoreB}</span>
         <span class="rt r ${m.winner === m.teamB ? 'win' : ''}"><span>${esc(teamName(t, m.teamB))}</span>${teamShield(t, m.teamB)}</span>
       </div>`).join('')}</div>`;
   }
@@ -396,8 +463,8 @@
   }
 
   window.T = {
-    socket, now, esc, remaining, fmtClock, fmtDuration, icon, shield, teamShield, teamName, teamColor, roundName, timerHtml,
-    matchCard, renderBracket, renderStandings, renderRounds, renderSchedule, renderCourtBoard, renderResults, courts,
+    socket, now, esc, remaining, fmtClock, fmtDuration, icon, shield, teamShield, teamName, teamColor, roundName, matchLabel, srcLabel, groupName, ordinal, timerHtml,
+    matchCard, renderBracket, renderGroups, renderStandings, renderRounds, renderSchedule, renderCourtBoard, renderResults, courts,
     getToken, me, isSignedIn, courtNumber, signIn, signOut, api, action, toast,
     setCurrent: (t) => (current = t),
   };

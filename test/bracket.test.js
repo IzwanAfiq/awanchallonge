@@ -33,7 +33,7 @@ test('playing through to a champion, reopen rules', () => {
   applyAction(t, 'finish', { matchId: m2.id, winner: 'B' });
   assert.strictEqual(final.teamB, m2.teamB);
   applyAction(t, 'score', { matchId: final.id, team: 'B', delta: 1 });
-  assert.throws(() => applyAction(t, 'reopen', { matchId: m1.id }), /next match/);
+  assert.throws(() => applyAction(t, 'reopen', { matchId: m1.id }), /already started/);
   applyAction(t, 'finish', { matchId: final.id });
   assert.strictEqual(final.winner, m2.teamB);
   assert.throws(() => applyAction(t, 'score', { matchId: final.id, team: 'A', delta: 1 }), /finished/);
@@ -83,4 +83,83 @@ test('only real quick-tunnel links are accepted', () => {
   const { isTunnelUrl } = require('../lib/tunnel');
   assert.strictEqual(isTunnelUrl('https://bold-river-sky-moon.trycloudflare.com'), true);
   assert.strictEqual(isTunnelUrl('https://api.trycloudflare.com'), false);
+});
+
+const { updateSetup, groupStandings, placings, isStarted } = require('../lib/bracket');
+const finishWith = (t, m, a, b) => { applyAction(t, 'setScore', { matchId: m.id, scoreA: a, scoreB: b }); applyAction(t, 'finish', { matchId: m.id }); };
+const ko = (t) => t.matches.filter((m) => m.stage === 'ko');
+
+test('3rd place and 5th place playoffs get the right teams', () => {
+  const t = createTournament({ name: 'x', format: 'single_elim', teamNames: names(8), durationSec: 60, thirdPlace: true, fifthPlace: true });
+  const labels = t.matches.filter((m) => m.stage === 'placement').map((m) => m.label).sort();
+  assert.deepStrictEqual(labels, ['3rd place', '5th place', '5th–8th place', '5th–8th place']);
+  // Team A always wins.
+  for (const r of [1, 2]) ko(t).filter((m) => m.round === r).forEach((m) => finishWith(t, m, 1, 0));
+  const semis5 = t.matches.filter((m) => m.label === '5th–8th place');
+  semis5.forEach((m) => { assert.ok(m.teamA && m.teamB); finishWith(t, m, 1, 0); });
+  const fifth = t.matches.find((m) => m.label === '5th place');
+  const third = t.matches.find((m) => m.label === '3rd place');
+  assert.ok(fifth.teamA && fifth.teamB && third.teamA && third.teamB);
+  finishWith(t, third, 2, 1);
+  finishWith(t, fifth, 0, 3);
+  finishWith(t, ko(t).find((m) => m.round === 3), 5, 4);
+  const p = placings(t);
+  assert.deepStrictEqual(p.map((x) => x.place), [1, 2, 3, 4, 5, 6]);
+  assert.strictEqual(nameOf(t, p[0].teamId), 'T1');
+  assert.strictEqual(new Set(p.map((x) => x.teamId)).size, 6);
+});
+
+test('5th place with byes: a missing quarter-final loser is skipped', () => {
+  const t = createTournament({ name: 'x', format: 'single_elim', teamNames: names(6), durationSec: 60, fifthPlace: true, thirdPlace: true });
+  // Two quarter-finals are byes, so each 5th-8th game has one missing team.
+  ko(t).filter((m) => m.round === 1 && m.status !== 'bye').forEach((m) => finishWith(t, m, 1, 0));
+  const fifth = t.matches.find((m) => m.label === '5th place');
+  assert.ok(fifth.teamA && fifth.teamB, 'both real QF losers meet for 5th');
+});
+
+test('groups then knockout: group winners fill the bracket', () => {
+  const t = createTournament({ name: 'x', format: 'group_ko', teamNames: names(8), durationSec: 60, groups: 2, advance: 2 });
+  assert.deepStrictEqual(t.teams.map((tm) => tm.group), [0, 1, 1, 0, 0, 1, 1, 0]); // snake seeding
+  const gm = t.matches.filter((m) => m.stage === 'group');
+  assert.strictEqual(gm.length, 12); // 6 games per group of 4
+  const semis = ko(t).filter((m) => m.round === Math.min(...ko(t).map((x) => x.round)));
+  assert.ok(semis.every((m) => !m.teamA && m.srcA));
+  gm.forEach((m) => finishWith(t, m, 1, 0));
+  const tables = groupStandings(t);
+  assert.ok(tables.every((g) => g.complete));
+  // A1 v B2 and B1 v A2
+  assert.strictEqual(semis[0].teamA, tables[0].rows[0].teamId);
+  assert.strictEqual(semis[0].teamB, tables[1].rows[1].teamId);
+  assert.strictEqual(semis[1].teamA, tables[1].rows[0].teamId);
+  assert.strictEqual(semis[1].teamB, tables[0].rows[1].teamId);
+  // Reopening a Group A game clears only Group A's knockout spots (knockout not started yet).
+  applyAction(t, 'reopen', { matchId: gm[0].id });
+  assert.strictEqual(semis[0].teamA, null);
+  assert.strictEqual(semis[1].teamB, null);
+  assert.ok(semis[0].teamB && semis[1].teamA);
+});
+
+test('setup: reshuffle before start, locked after', () => {
+  const t = createTournament({ name: 'x', format: 'single_elim', teamNames: names(4), durationSec: 60 });
+  const [a, b, c, d] = t.teams;
+  // Swap seeds 1 and 2 and add a team.
+  updateSetup(t, { teams: [{ id: b.id, name: b.name }, { id: a.id, name: a.name }, { id: c.id, name: c.name }, { id: d.id, name: d.name }, { name: 'New' }] });
+  assert.strictEqual(t.teams.length, 5);
+  assert.strictEqual(t.teams[0].id, b.id);
+  assert.strictEqual(t.teams[0].color, b.color); // keeps its colour
+  assert.ok(!isStarted(t));
+  applyAction(t, 'timerStart', { matchId: t.matches.find((m) => m.teamA && m.teamB && m.status === 'pending').id });
+  assert.ok(isStarted(t));
+  assert.throws(() => updateSetup(t, { teams: [...t.teams].reverse() }), /locked/);
+  assert.throws(() => updateSetup(t, { thirdPlace: true }), /locked/);
+  updateSetup(t, { name: 'Renamed', teams: t.teams.map((tm, i) => ({ ...tm, name: i === 0 ? 'Champions' : tm.name })) });
+  assert.strictEqual(t.name, 'Renamed');
+  assert.strictEqual(t.teams[0].name, 'Champions');
+});
+
+test('setup validation', () => {
+  const t = createTournament({ name: 'x', format: 'single_elim', teamNames: names(4), durationSec: 60 });
+  assert.throws(() => updateSetup(t, { format: 'group_ko', groups: 3 }), /at least 6 teams/);
+  assert.throws(() => updateSetup(t, { format: 'group_ko', groups: 2, advance: 3 }), /at most 2/);
+  assert.throws(() => updateSetup(t, { teams: [{ name: 'A' }, { name: 'a' }] }), /twice/);
 });

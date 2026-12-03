@@ -10,7 +10,7 @@ const Store = require('./lib/store');
 const { startTunnel } = require('./lib/tunnel');
 const Auth = require('./lib/auth');
 const { permission, courtPins } = Auth;
-const { createTournament, applyAction, standings } = require('./lib/bracket');
+const { createTournament, updateSetup, applyAction, standings, groupStandings, placings, isStarted, migrate } = require('./lib/bracket');
 
 const PORT = Number(process.env.PORT) || 3000;
 // Online mode (public link for guests on any network) is on unless --offline or OFFLINE=1.
@@ -20,6 +20,7 @@ const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'db.json
 
 const store = new Store(DATA_FILE);
 const auth = new Auth(store);
+store.list().forEach(migrate); // upgrade tournaments saved by older versions
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
@@ -34,7 +35,14 @@ function publicView(t) {
 }
 
 function payload(t) {
-  return { tournament: publicView(t), standings: standings(t), serverNow: Date.now() };
+  return {
+    tournament: publicView(t),
+    standings: standings(t),
+    groups: groupStandings(t),
+    placings: placings(t),
+    started: isStarted(t),
+    serverNow: Date.now(),
+  };
 }
 
 function broadcast(t) {
@@ -63,6 +71,7 @@ app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] })
 const page = (f) => (req, res) => res.sendFile(path.join(__dirname, 'public', f));
 app.get('/t/:id', page('display.html'));
 app.get('/t/:id/score', page('score.html'));
+app.get('/t/:id/manage', page('manage.html'));
 
 app.get('/api/tournaments', (req, res) => res.json(store.list().map(summary)));
 
@@ -135,12 +144,40 @@ app.post('/api/tournaments', (req, res) => {
       courts: b.courts,
       startTime: b.startTime,
       breakMin: b.breakMin,
+      groups: b.groups,
+      advance: b.advance,
+      thirdPlace: b.thirdPlace,
+      fifthPlace: b.fifthPlace,
     });
     t.courtPins = Object.fromEntries(courtPins(t).map((c) => [c.court, c.pin]));
     store.put(t);
     io.emit('list-changed');
     res.status(201).json({ id: t.id });
   } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// Organiser: change settings and participants (see updateSetup for what is allowed once started).
+app.put('/api/tournaments/:id/setup', (req, res) => {
+  if (!authed(req)) return res.status(401).json({ error: 'Please sign in' });
+  const t = store.get(req.params.id);
+  if (!t) return res.status(404).json({ error: 'Not found' });
+  const before = JSON.stringify(t);
+  try {
+    const b = req.body || {};
+    const r = updateSetup(t, {
+      name: b.name, format: b.format, durationSec: b.durationSec, courts: b.courts, startTime: b.startTime,
+      breakMin: b.breakMin, groups: b.groups, advance: b.advance, thirdPlace: b.thirdPlace, fifthPlace: b.fifthPlace,
+      teams: Array.isArray(b.teams) ? b.teams : undefined,
+    });
+    // Keep a PIN for every court (new courts get the default 1111 / 2222 / ... pattern).
+    t.courtPins = Object.fromEntries(courtPins(t).map((c) => [c.court, c.pin]));
+    store.save();
+    broadcast(t);
+    res.json({ ok: true, rebuilt: r.rebuilt });
+  } catch (e) {
+    Object.assign(t, JSON.parse(before)); // leave the tournament exactly as it was
     res.status(400).json({ error: e.message });
   }
 });

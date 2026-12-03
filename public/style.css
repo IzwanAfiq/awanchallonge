@@ -409,3 +409,55 @@ dialog::backdrop { background: rgba(5, 3, 20, 0.75); backdrop-filter: blur(3px);
   /* On phones the top bar shows the PNC RoboArena brand; the tournament name is in the page title. */
   .sidebar .badge-logo { display: none; }
 }
+
+/* Groups */
+.group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.group-card { padding: 12px; }
+.group-head { display: flex; align-items: center; gap: 8px; font-size: 19px; margin: 0 4px 6px; }
+.group-head .badge { margin-left: auto; }
+.standings.mini th, .standings.mini td { padding: 6px 4px; font-size: 13px; }
+.standings.mini .rank { width: 24px; height: 24px; font-size: 12px; }
+.standings.mini .tcell .shield { width: 18px; height: 21px; }
+.standings tr.qual td { background: rgba(34, 197, 94, 0.14); }
+.q-tag { font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 4px; background: #16a34a; margin-left: 4px; }
+/* Final placings */
+.podium { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; padding: 12px; margin-bottom: 14px; max-width: 760px; }
+.place { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(40, 28, 95, 0.6); border: 1px solid var(--line); }
+.place b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place .pnum { font-family: var(--title); font-weight: 800; min-width: 38px; }
+.place.p1 { border-color: #fbbf24; box-shadow: 0 0 16px rgba(251, 191, 36, 0.35); } .place.p1 .pnum { color: #fbbf24; }
+.place.p2 .pnum { color: #e2e8f0; } .place.p3 .pnum { color: #fb923c; }
+[hidden] { display: none !important; }
+
+/* Manage page */
+.lock-banner { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 12px; margin-bottom: 14px; font-size: 14px; }
+.lock-banner .ico { margin-top: 2px; }
+.lock-banner.open { background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(74, 222, 128, 0.5); }
+.lock-banner.started { background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(251, 191, 36, 0.55); }
+.p-list { display: flex; flex-direction: column; gap: 6px; }
+.p-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: rgba(30, 20, 75, 0.7); border: 1px solid rgba(167, 139, 250, 0.18); }
+.p-row .shield { width: 20px; height: 23px; }
+.p-row .p-name { flex: 1; min-width: 0; padding: 8px 10px; }
+.p-row .p-group { width: auto; padding: 8px; }
+.p-row .rank { width: 28px; height: 28px; font-size: 13px; flex: none; }
+.p-handle { cursor: grab; color: var(--muted); width: 14px; text-align: center; letter-spacing: -2px; flex: none; }
+.p-btns { display: flex; gap: 4px; flex: none; }
+.p-btns .icon-btn { width: 34px; height: 34px; }
+.p-btns .icon-btn:disabled { opacity: 0.3; }
+.danger-ico { color: #fda4af; border-color: rgba(244, 63, 94, 0.5) !important; }
+.p-row.dragging, .tline.dragging { opacity: 0.4; }
+.p-row.drop { border-color: #c084fc; box-shadow: var(--glow); }
+.swap-hint { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 14px; border-radius: 12px; background: rgba(124, 58, 237, 0.18); border: 1px dashed #c084fc; font-size: 14px; }
+.swap-hint span { flex: 1; }
+.tline.swappable { cursor: pointer; border-radius: 8px; transition: background 0.12s, box-shadow 0.12s; }
+.tline.swappable:hover { background: rgba(168, 85, 247, 0.16); }
+.tline.picked { background: rgba(168, 85, 247, 0.4) !important; box-shadow: 0 0 0 2px #e9d5ff, 0 0 18px rgba(168, 85, 247, 0.7); }
+.tline.drop { box-shadow: 0 0 0 2px #67e8f9; }
+.g-team { padding: 8px 6px; }
+.g-team + .g-team { border-top: 1px solid rgba(167, 139, 250, 0.15); }
+@media (max-width: 600px) {
+  .p-row { flex-wrap: wrap; }
+  .p-row .p-name { flex-basis: calc(100% - 90px); }
+  .p-handle { display: none; }
+  .p-btns { margin-left: auto; }
+}

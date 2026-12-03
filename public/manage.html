@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#120a36">
+  <title>Manage · PNC RoboArena</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;1,800&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="icon" type="image/png" href="/img/favicon.png">
+  <link rel="apple-touch-icon" href="/img/pnc-logo-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="/"><img class="brand-img" src="/img/pnc-logo-192.png" alt="PNC Robotics logo"><span><b>PNC RoboArena</b><small>Manage</small></span></a>
+      <nav class="nav" id="nav"></nav>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div class="head-ico" id="headIco"></div>
+        <div class="grow"><h1 id="title">Manage</h1><div class="sub" id="sub"></div></div>
+      </div>
+      <div id="status"></div>
+      <div class="tabs" id="tabs"></div>
+      <div id="view"><div class="glass empty-state">Loading…</div></div>
+    </main>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/common.js"></script>
+  <script>
+    const id = location.pathname.split('/')[2];
+    const view = document.getElementById('view');
+    let state = null; // { tournament, groups, started, ... }
+    let admin = false;
+    let tab = new URLSearchParams(location.hash.slice(1)).get('tab') || 'participants';
+    let picked = null; // team id selected for a swap
+    let saving = false;
+    let pins = null;
+    const FORMAT = { single_elim: 'Knockout', round_robin: 'Round robin', group_ko: 'Groups, then knockout' };
+
+    document.getElementById('headIco').innerHTML = T.icon('users');
+    document.getElementById('nav').innerHTML = `
+      <a href="/" title="All tournaments">${T.icon('home')}<span class="lbl">All tournaments</span></a>
+      <a href="/t/${id}" title="Live display">${T.icon('tv')}<span class="lbl">Live display</span></a>
+      <a href="/t/${id}/score" title="Scores">${T.icon('edit')}<span class="lbl">Edit scores</span></a>
+      <a href="/t/${id}/manage" class="active" title="Manage">${T.icon('users')}<span class="lbl">Manage</span></a>`;
+
+    T.socket.on('connect', () => T.socket.emit('join', id));
+    T.socket.on('deleted', () => { view.innerHTML = '<div class="glass empty-state">Tournament not found. <a href="/">All tournaments</a></div>'; });
+    T.socket.on('state', (s) => { state = s; T.setCurrent(s.tournament); if (!saving) render(); });
+
+    async function ensureAdmin() {
+      admin = await T.isSignedIn();
+      if (!admin) admin = !!(await T.signIn());
+      if (admin) loadPins();
+      render();
+    }
+    ensureAdmin();
+
+    const t = () => state.tournament;
+    const locked = () => state.started;
+
+    /* ---------- saving ---------- */
+    // Current setup as the server expects it; `patch` overrides fields.
+    function setup(patch = {}) {
+      const tt = t();
+      return {
+        name: tt.name, format: tt.format, durationSec: tt.durationSec, courts: tt.courts, startTime: tt.startTime || '',
+        breakMin: tt.breakMin || 0, groups: tt.groups || 1, advance: tt.advance || 2, thirdPlace: !!tt.thirdPlace, fifthPlace: !!tt.fifthPlace,
+        teams: tt.teams.map((tm) => ({ id: tm.id, name: tm.name, group: tm.group })),
+        ...patch,
+      };
+    }
+    async function save(patch, okMsg) {
+      saving = true;
+      try {
+        const r = await T.api(`/api/tournaments/${id}/setup`, { method: 'PUT', body: JSON.stringify(setup(patch)) });
+        const j = await r.json();
+        if (r.status === 401) { admin = false; T.toast('Please sign in again'); return false; }
+        if (!r.ok) { T.toast(j.error || 'Could not save'); return false; }
+        if (okMsg) T.toast(okMsg, 'ok');
+        return true;
+      } finally {
+        saving = false;
+        // The server broadcasts the new state; fetch it too in case that arrives first.
+        const s = await fetch(`/api/tournaments/${id}`).then((x) => x.json()).catch(() => null);
+        if (s && s.tournament) { state = s; T.setCurrent(s.tournament); }
+        render();
+      }
+    }
+
+    // Swap two teams' positions (seed order, and group in the groups format).
+    function swap(a, b) {
+      const teams = setup().teams;
+      const i = teams.findIndex((x) => x.id === a);
+      const j = teams.findIndex((x) => x.id === b);
+      if (i < 0 || j < 0 || i === j) return;
+      [teams[i], teams[j]] = [teams[j], teams[i]];
+      [teams[i].group, teams[j].group] = [teams[j].group, teams[i].group];
+      const na = T.teamName(t(), a), nb = T.teamName(t(), b);
+      return save({ teams }, `Swapped ${na} and ${nb}`);
+    }
+    function move(idx, dir) {
+      const teams = setup().teams;
+      const j = idx + dir;
+      if (j < 0 || j >= teams.length) return;
+      [teams[idx], teams[j]] = [teams[j], teams[idx]];
+      return save({ teams });
+    }
+
+    /* ---------- rendering ---------- */
+    function tabsFor(tt) {
+      const list = [['participants', 'users', 'Participants']];
+      if (tt.format === 'group_ko') list.push(['groups', 'users', 'Groups']);
+      if (tt.format !== 'round_robin') list.push(['bracket', 'bracket', 'Bracket']);
+      list.push(['settings', 'edit', 'Settings'], ['pins', 'lock', 'Court PINs']);
+      return list;
+    }
+
+    function render() {
+      if (!state) return;
+      const tt = t();
+      document.title = 'Manage · ' + tt.name + ' · PNC RoboArena';
+      document.getElementById('title').textContent = 'Manage · ' + tt.name;
+      document.getElementById('sub').textContent = `${FORMAT[tt.format]} · ${tt.teams.length} teams · ${T.fmtDuration(tt.durationSec)} per match`;
+      if (!admin) {
+        document.getElementById('status').innerHTML = '';
+        document.getElementById('tabs').innerHTML = '';
+        view.innerHTML = `<div class="glass signin-card">${T.icon('lock')}<p>Only the organiser can manage this tournament.</p><button class="btn primary" id="si">Organiser sign in</button></div>`;
+        document.getElementById('si').onclick = ensureAdmin;
+        return;
+      }
+      document.getElementById('status').innerHTML = locked()
+        ? `<div class="lock-banner started">${T.icon('lock')}<span><b>The tournament has started.</b> Teams, positions and the format are locked so results stay correct. You can still rename teams and change the name and time limit.</span></div>`
+        : `<div class="lock-banner open">${T.icon('edit')}<span><b>Not started yet.</b> Change anything you like: the bracket is rebuilt straight away. Everything locks when the first match starts.</span></div>`;
+      const tabs = tabsFor(tt);
+      if (!tabs.some(([k]) => k === tab)) tab = 'participants';
+      document.getElementById('tabs').innerHTML = tabs.map(([k, ic, label]) => `<button class="tab ${k === tab ? 'active' : ''}" data-tab="${k}">${T.icon(ic)}${label}</button>`).join('');
+      if (tab === 'participants') renderParticipants();
+      else if (tab === 'groups') renderGroupsTab();
+      else if (tab === 'bracket') renderBracketTab();
+      else if (tab === 'settings') renderSettings();
+      else renderPins();
+    }
+
+    function renderParticipants() {
+      const tt = t();
+      const L = locked() ? 'disabled' : '';
+      const groupSel = (tm) => tt.format !== 'group_ko' ? '' : `<select class="p-group" data-id="${tm.id}" ${L} aria-label="Group">${Array.from({ length: tt.groups }, (_, g) => `<option value="${g}" ${tm.group === g ? 'selected' : ''}>${T.groupName(g)}</option>`).join('')}</select>`;
+      view.innerHTML = `
+        <div class="glass panel">
+          <div class="row"><div class="section-title grow" style="margin:0">${T.icon('users')} Participants (${tt.teams.length})</div>
+            <button class="btn" id="shuffle" ${L}>🔀 Shuffle</button>
+            <button class="btn" id="sortAz" ${L}>A–Z</button>
+            ${tt.format === 'group_ko' ? `<button class="btn" id="resplit" ${L} title="Spread teams over the groups by seed">Re-split groups</button>` : ''}
+          </div>
+          <p class="muted" style="font-size:13px;margin:8px 0 12px">${tt.format === 'round_robin' ? 'Order does not matter in a round robin.' : 'The order is the seeding: #1 is the top seed. Use the arrows or drag a row to reorder.'}</p>
+          <div class="p-list" id="plist">${tt.teams.map((tm, i) => `
+            <div class="p-row" draggable="${locked() ? 'false' : 'true'}" data-idx="${i}">
+              <span class="p-handle" title="Drag to reorder">${locked() ? '' : '⋮⋮'}</span>
+              <span class="rank">${i + 1}</span>
+              ${T.teamShield(tt, tm.id)}
+              <input class="p-name" data-id="${tm.id}" value="${T.esc(tm.name)}" maxlength="60" aria-label="Team name">
+              ${groupSel(tm)}
+              <span class="p-btns">
+                <button class="icon-btn" data-move="-1" data-idx="${i}" ${L || (i === 0 ? 'disabled' : '')} aria-label="Move up">↑</button>
+                <button class="icon-btn" data-move="1" data-idx="${i}" ${L || (i === tt.teams.length - 1 ? 'disabled' : '')} aria-label="Move down">↓</button>
+                <button class="icon-btn danger-ico" data-del="${tm.id}" ${L} aria-label="Remove">✕</button>
+              </span>
+            </div>`).join('')}</div>
+          ${locked() ? '' : `
+          <label for="addTeams">Add teams (one per line)</label>
+          <textarea id="addTeams" style="min-height:80px" placeholder="Team Kancil&#10;Team Tapir"></textarea>
+          <div class="row" style="margin-top:10px"><button class="btn primary" id="addBtn">${T.icon('plus')} Add teams</button></div>`}
+        </div>`;
+
+      view.querySelectorAll('.p-name').forEach((inp) => {
+        inp.onchange = () => {
+          const teams = setup().teams.map((x) => (x.id === inp.dataset.id ? { ...x, name: inp.value } : x));
+          save({ teams }, 'Saved');
+        };
+        inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); };
+      });
+      view.querySelectorAll('.p-group').forEach((sel) => {
+        sel.onchange = () => save({ teams: setup().teams.map((x) => (x.id === sel.dataset.id ? { ...x, group: +sel.value } : x)) });
+      });
+      view.querySelectorAll('[data-move]').forEach((b) => (b.onclick = () => move(+b.dataset.idx, +b.dataset.move)));
+      view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
+        const name = T.teamName(tt, b.dataset.del);
+        if (confirm(`Remove ${name}?`)) save({ teams: setup().teams.filter((x) => x.id !== b.dataset.del) }, `Removed ${name}`);
+      }));
+      const add = document.getElementById('addBtn');
+      if (add) add.onclick = () => {
+        const names = document.getElementById('addTeams').value.split('\n').map((x) => x.trim()).filter(Boolean);
+        if (names.length) save({ teams: [...setup().teams, ...names.map((name) => ({ name }))] }, `Added ${names.length} team${names.length > 1 ? 's' : ''}`);
+      };
+      const sh = document.getElementById('shuffle');
+      if (sh) sh.onclick = () => {
+        if (!confirm('Shuffle all teams into a random order?')) return;
+        const teams = setup().teams.map((x) => ({ id: x.id, name: x.name }));
+        for (let i = teams.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [teams[i], teams[j]] = [teams[j], teams[i]]; }
+        save({ teams }, 'Shuffled');
+      };
+      document.getElementById('sortAz').onclick = () => save({ teams: setup().teams.sort((a, b) => a.name.localeCompare(b.name)).map((x) => ({ id: x.id, name: x.name })) }, 'Sorted A–Z');
+      const rs = document.getElementById('resplit');
+      if (rs) rs.onclick = () => save({ teams: setup().teams.map((x) => ({ id: x.id, name: x.name })) }, 'Groups re-split by seed');
+
+      // Drag rows to reorder (computer); the arrows do the same on phones.
+      let dragIdx = null;
+      view.querySelectorAll('.p-row').forEach((row) => {
+        row.addEventListener('dragstart', (e) => { dragIdx = +row.dataset.idx; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+        row.addEventListener('dragend', () => row.classList.remove('dragging'));
+        row.addEventListener('dragover', (e) => { if (dragIdx !== null) { e.preventDefault(); row.classList.add('drop'); } });
+        row.addEventListener('dragleave', () => row.classList.remove('drop'));
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          row.classList.remove('drop');
+          const to = +row.dataset.idx;
+          if (dragIdx === null || dragIdx === to) return;
+          const teams = setup().teams;
+          const [item] = teams.splice(dragIdx, 1);
+          teams.splice(to, 0, item);
+          dragIdx = null;
+          save({ teams });
+        });
+      });
+    }
+
+    function swapHint(what) {
+      return locked()
+        ? `<p class="muted" style="margin:0 0 12px">${T.icon('lock')} Positions are locked because the tournament has started.</p>`
+        : `<div class="swap-hint">${T.icon('users')}<span><b>Swap positions:</b> tap a team, then tap another team to swap them${what}. On a computer you can also drag one team onto another.</span>${picked ? `<button class="btn ghost" id="cancelPick">Cancel</button>` : ''}</div>`;
+    }
+
+    function wireSwaps(container) {
+      if (locked()) return;
+      container.querySelectorAll('[data-team]').forEach((el) => {
+        const tid = el.dataset.team;
+        if (!tid) return;
+        el.classList.add('swappable');
+        if (tid === picked) el.classList.add('picked');
+        el.draggable = true;
+        el.addEventListener('click', (e) => {
+          e.preventDefault();
+          if (!picked) { picked = tid; render(); return; }
+          if (picked === tid) { picked = null; render(); return; }
+          const a = picked;
+          picked = null;
+          swap(a, tid);
+        });
+        el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', tid); el.classList.add('dragging'); });
+        el.addEventListener('dragend', () => el.classList.remove('dragging'));
+        el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop'); });
+        el.addEventListener('dragleave', () => el.classList.remove('drop'));
+        el.addEventListener('drop', (e) => {
+          e.preventDefault();
+          el.classList.remove('drop');
+          const from = e.dataTransfer.getData('text/plain');
+          if (from && from !== tid) { picked = null; swap(from, tid); }
+        });
+      });
+      const c = document.getElementById('cancelPick');
+      if (c) c.onclick = () => { picked = null; render(); };
+    }
+
+    function renderBracketTab() {
+      const tt = t();
+      if (tt.format === 'group_ko') {
+        view.innerHTML = `<p class="muted" style="margin:0 0 12px">The knockout fills in automatically from the group tables. To change who meets whom, move teams between groups on the Groups tab.</p>${T.renderBracket(tt)}`;
+        return;
+      }
+      view.innerHTML = swapHint('') + T.renderBracket(tt);
+      wireSwaps(view.querySelector('.bracket'));
+    }
+
+    function renderGroupsTab() {
+      const tt = t();
+      const cards = Array.from({ length: tt.groups }, (_, g) => {
+        const members = tt.teams.filter((tm) => tm.group === g);
+        return `<section class="glass group-card">
+          <h3 class="group-head">${T.icon('users')} ${T.groupName(g)} <span class="muted" style="font-size:13px;font-weight:500">${members.length} teams</span></h3>
+          ${members.map((tm) => `<div class="tline g-team" data-team="${tm.id}">${T.teamShield(tt, tm.id)}<span class="tn">${T.esc(tm.name)}</span><span class="muted" style="font-size:12px">#${tt.teams.indexOf(tm) + 1}</span></div>`).join('')}
+        </section>`;
+      }).join('');
+      view.innerHTML = swapHint(' between groups') + `<p class="muted" style="font-size:13px;margin:0 0 12px">Top ${tt.advance} of each group go through. You can also pick a team's group on the Participants tab, or change the number of groups in Settings.</p><div class="group-grid" id="ggrid">${cards}</div>`;
+      wireSwaps(document.getElementById('ggrid'));
+    }
+
+    function renderSettings() {
+      const tt = t();
+      const L = locked() ? 'disabled' : '';
+      const mins = Math.floor(tt.durationSec / 60), secs = tt.durationSec % 60;
+      view.innerHTML = `
+        <form id="setForm" class="glass panel">
+          <div class="section-title">${T.icon('edit')} Settings</div>
+          <label for="sName">Tournament name</label>
+          <input id="sName" value="${T.esc(tt.name)}" maxlength="100" required>
+          <div class="grid-2">
+            <div><label for="sFormat">Format</label>
+              <select id="sFormat" ${L}>${Object.entries(FORMAT).map(([k, v]) => `<option value="${k}" ${tt.format === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+            <div><label>Time limit per match</label>
+              <div class="row" style="flex-wrap:nowrap"><input id="sMins" type="number" min="0" max="360" value="${mins}" inputmode="numeric" aria-label="Minutes"><span class="muted">min</span><input id="sSecs" type="number" min="0" max="59" value="${secs}" inputmode="numeric" aria-label="Seconds"><span class="muted">sec</span></div></div>
+          </div>
+          <div class="grid-2" id="sGroupOpts">
+            <div><label for="sGroups">Number of groups</label><input id="sGroups" type="number" min="1" max="16" value="${tt.groups || 2}" inputmode="numeric" ${L}></div>
+            <div><label for="sAdvance">Teams going through from each group</label><input id="sAdvance" type="number" min="1" max="16" value="${tt.advance || 2}" inputmode="numeric" ${L}></div>
+          </div>
+          <div id="sPlaceOpts">
+            <label class="check"><input id="sThird" type="checkbox" ${tt.thirdPlace ? 'checked' : ''} ${L}> 3rd place match <span class="muted">(the two semi-final losers)</span></label>
+            <label class="check"><input id="sFifth" type="checkbox" ${tt.fifthPlace ? 'checked' : ''} ${L}> 5th place playoff <span class="muted">(quarter-final losers play two games, the winners play for 5th)</span></label>
+          </div>
+          <div class="grid-3">
+            <div><label for="sCourts">Courts</label><input id="sCourts" type="number" min="1" max="32" value="${tt.courts || 1}" inputmode="numeric" ${L}></div>
+            <div><label for="sStart">First match starts</label><input id="sStart" type="time" value="${T.esc(tt.startTime || '')}" ${L}></div>
+            <div><label for="sBreak">Break between matches (min)</label><input id="sBreak" type="number" min="0" max="240" value="${tt.breakMin || 0}" inputmode="numeric" ${L}></div>
+          </div>
+          <p class="muted" style="font-size:13px;margin:12px 0 0">${locked() ? 'Only the name and time limit can change now. The new time limit applies to matches that have not started.' : 'Saving rebuilds the bracket, groups and schedule. Courts and start times are re-assigned.'}</p>
+          <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">${T.icon('check')} Save settings</button></div>
+        </form>`;
+      const fmt = document.getElementById('sFormat');
+      const sync = () => {
+        document.getElementById('sGroupOpts').hidden = fmt.value !== 'group_ko';
+        document.getElementById('sPlaceOpts').hidden = fmt.value === 'round_robin';
+      };
+      fmt.onchange = sync;
+      sync();
+      document.getElementById('setForm').onsubmit = (e) => {
+        e.preventDefault();
+        const v = (k) => document.getElementById(k).value;
+        const patch = {
+          name: v('sName'), format: v('sFormat'),
+          durationSec: (+v('sMins') || 0) * 60 + (+v('sSecs') || 0),
+          groups: +v('sGroups') || 2, advance: +v('sAdvance') || 2,
+          thirdPlace: document.getElementById('sThird').checked, fifthPlace: document.getElementById('sFifth').checked,
+          courts: +v('sCourts') || 1, startTime: v('sStart'), breakMin: +v('sBreak') || 0,
+        };
+        // A new format or number of groups re-splits teams into groups (server does it when teams are left out).
+        if (patch.format !== tt.format || (patch.format === 'group_ko' && patch.groups !== tt.groups)) delete patch.teams;
+        const body = setup(patch);
+        if (patch.format !== tt.format || (patch.format === 'group_ko' && patch.groups !== tt.groups)) delete body.teams;
+        saveRaw(body);
+      };
+    }
+    async function saveRaw(body) {
+      // Same as save(), but sends the body as-is (used when teams must be left out).
+      saving = true;
+      try {
+        const r = await T.api(`/api/tournaments/${id}/setup`, { method: 'PUT', body: JSON.stringify(body) });
+        const j = await r.json();
+        if (!r.ok) return T.toast(j.error || 'Could not save');
+        T.toast(j.rebuilt ? 'Saved. Bracket and schedule rebuilt.' : 'Saved', 'ok');
+      } finally {
+        saving = false;
+        const s = await fetch(`/api/tournaments/${id}`).then((x) => x.json()).catch(() => null);
+        if (s && s.tournament) { state = s; T.setCurrent(s.tournament); }
+        render();
+      }
+    }
+
+    async function loadPins() {
+      const r = await T.api(`/api/tournaments/${id}/pins`);
+      if (r.ok) pins = (await r.json()).pins;
+      if (tab === 'pins') render();
+    }
+    function renderPins() {
+      if (!pins) { view.innerHTML = '<div class="glass empty-state">Loading…</div>'; loadPins(); return; }
+      view.innerHTML = `<div class="glass panel">
+        <div class="section-title">${T.icon('lock')} Court scorer PINs</div>
+        <p class="muted" style="font-size:13px;margin:0">Each court scorer signs in on the Score page with their court's PIN and can only score that court. Changing a PIN signs that court's scorer out.</p>
+        <div class="pin-grid">${pins.map((p) => `<div><label for="pin${p.court}">Court ${p.court}</label><input id="pin${p.court}" data-court="${p.court}" value="${T.esc(p.pin)}" inputmode="numeric" pattern="[0-9]*" maxlength="8"></div>`).join('')}</div>
+        <button class="btn primary" id="savePins">Save PINs</button>
+      </div>`;
+      document.getElementById('savePins').onclick = async () => {
+        const body = { pins: Object.fromEntries([...view.querySelectorAll('.pin-grid input')].map((i) => [i.dataset.court, i.value])) };
+        const r = await T.api(`/api/tournaments/${id}/pins`, { method: 'PUT', body: JSON.stringify(body) });
+        const j = await r.json();
+        if (!r.ok) return T.toast(j.error || 'Failed');
+        pins = j.pins;
+        T.toast('PINs saved', 'ok');
+      };
+    }
+
+    window.addEventListener('hashchange', () => {
+      const h = new URLSearchParams(location.hash.slice(1)).get('tab');
+      if (h && h !== tab) { tab = h; picked = null; render(); }
+    });
+    document.getElementById('tabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tab]');
+      if (!b) return;
+      tab = b.dataset.tab;
+      picked = null;
+      history.replaceState(null, '', '#tab=' + tab);
+      if (tab === 'pins') loadPins();
+      render();
+    });
+  </script>
+</body>
+</html>
