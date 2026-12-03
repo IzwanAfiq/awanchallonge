@@ -6,14 +6,17 @@
   <meta name="theme-color" content="#120a36">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>Scorer</title>
+  <title>Scorer · PNC RoboArena</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;1,800&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="icon" type="image/png" href="/img/favicon.png">
+  <link rel="apple-touch-icon" href="/img/pnc-logo-192.png">
   <link rel="stylesheet" href="/style.css">
   <style>body { user-select: none; -webkit-user-select: none; } input { user-select: text; -webkit-user-select: text; }</style>
 </head>
 <body>
   <div class="score-app">
+    <a class="brand score-brand" href="/"><img class="brand-img" src="/img/pnc-logo-192.png" alt="PNC Robotics logo"><span><b>PNC RoboArena</b><small>Scorer</small></span></a>
     <div class="score-top">
       <a class="icon-btn" id="backLink" href="#" aria-label="Back"></a>
       <h1 id="title" class="title-italic">Loading…</h1>
@@ -97,7 +100,7 @@
       ab.innerHTML = T.icon(signedIn() ? 'logout' : 'lock');
       ab.title = signedIn() ? 'Sign out' : 'Sign in';
       if (!t) return;
-      document.title = 'Score · ' + t.name;
+      document.title = 'Score · ' + t.name + ' · PNC RoboArena';
       document.getElementById('title').textContent = t.name;
       const mid = selected();
       const m = mid && t.matches.find((x) => x.id === mid);

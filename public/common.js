@@ -301,7 +301,7 @@
       dlg = document.createElement('dialog');
       dlg.id = 'loginDlg';
       dlg.innerHTML = `
-        <div class="login-head">${icon('lock')}<div><h2>Sign in to score</h2><p class="muted" id="loginSub"></p></div></div>
+        <div class="login-head"><img class="login-logo" src="/img/pnc-logo-192.png" alt=""><div><h2>Sign in to score</h2><p class="muted" id="loginSub"></p></div></div>
         <div class="tabs login-tabs" id="loginTabs">
           <button type="button" class="tab" data-mode="pin">${icon('court')}Court scorer</button>
           <button type="button" class="tab" data-mode="admin">${icon('lock')}Organiser</button>

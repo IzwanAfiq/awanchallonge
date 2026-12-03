@@ -4,14 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#120a36">
-  <title>Live</title>
+  <title>Live · PNC RoboArena</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;1,800&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="icon" type="image/png" href="/img/favicon.png">
+  <link rel="apple-touch-icon" href="/img/pnc-logo-192.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
+      <a class="brand" href="/"><img class="brand-img" src="/img/pnc-logo-192.png" alt="PNC Robotics logo"><span><b>PNC RoboArena</b><small>Live Results</small></span></a>
       <div class="badge-logo" id="logo"></div>
       <div class="mini-stats" id="mini"></div>
       <div class="qr-card"><img id="qrImg" alt="QR code for live results"><p id="qrText"></p></div>
@@ -63,7 +66,7 @@
 
     function render() {
       const t = state.tournament;
-      document.title = t.name + ' · Live';
+      document.title = t.name + ' · PNC RoboArena';
       document.getElementById('title').textContent = t.name;
       document.getElementById('logo').innerHTML = `${T.icon('trophy')}<b>${T.esc(t.name)}</b>`;
       const done = t.matches.filter((m) => m.status === 'done').length;

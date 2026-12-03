@@ -7,12 +7,14 @@
   <title>PNC RoboArena</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;1,800&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="icon" type="image/png" href="/img/favicon.png">
+  <link rel="apple-touch-icon" href="/img/pnc-logo-192.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <div class="app">
     <aside class="sidebar">
-      <a class="brand" href="/"><span id="brandIco"></span><span><b>PNC RoboArena</b><small>Tournament Manager</small></span></a>
+      <a class="brand" href="/"><img class="brand-img" src="/img/pnc-logo-192.png" alt="PNC Robotics logo"><span><b>PNC RoboArena</b><small>Tournament Manager</small></span></a>
       <nav class="nav" id="nav"></nav>
       <div class="foot muted" style="font-size:12px">Live brackets · phone scoring · match timers</div>
     </aside>
@@ -39,7 +41,6 @@
     let signedIn = false;
     let list = [];
 
-    document.getElementById('brandIco').innerHTML = T.icon('trophy');
     document.getElementById('headIco').innerHTML = T.icon('trophy');
     document.getElementById('listTitle').innerHTML = T.icon('list') + ' All tournaments';
 
