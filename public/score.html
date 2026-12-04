@@ -111,7 +111,7 @@
     }
 
     function roleBanner() {
-      if (isAdmin()) return `<div class="who">${T.icon('check')}<span class="grow">Signed in as <b>organiser</b>. You can score every court.</span></div>`;
+      if (isAdmin()) return `<div class="who">${T.icon('check')}<span class="grow">Signed in as <b>organiser${session.who ? ' (' + T.esc(session.who) + ')' : ''}</b>. You can score every court.</span></div>`;
       if (isScorer()) return `<div class="role-banner court">${T.icon('court')}<span class="grow">Signed in as <b>Court ${session.court} scorer</b>. Tap one of your matches to score it.</span></div>`;
       return `<div class="glass signin-card">${T.icon('lock')}<p>View only. Court scorers: sign in with your court PIN.</p><button class="btn primary" id="signin">Sign in to score</button></div>`;
     }

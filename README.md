@@ -79,7 +79,7 @@ The organiser can change any court's PIN under **Court scorer PINs** on the Scor
 
 ## Organiser sign-in
 
-The organiser ID is `IZWAN`. The password is not stored in the code; only a salted scrypt hash of it is (`lib/auth.js`). After 5 wrong attempts, that device is locked out for 5 minutes. To use a different ID or password, set `ADMIN_ID` and `ADMIN_PASSWORD` when starting the server.
+There are two organiser accounts, `IZWAN` and `PNCADMIN`, each with its own password and full access. The password is not stored in the code; only a salted scrypt hash of it is (`lib/auth.js`). After 5 wrong attempts, that device is locked out for 5 minutes. To change one account's password, set `ADMIN_ID` (that account's ID) and `ADMIN_PASSWORD` when starting the server; a new ID adds an extra account.
 
 For scoring over mobile data instead of Wi-Fi, deploy the app to any Node host (Render, Railway, Fly.io, a VPS). Use HTTPS there so the password isn't sent in the clear.
 
@@ -87,8 +87,8 @@ For scoring over mobile data instead of Wi-Fi, deploy the app to any Node host (
 
 | Variable    | Default         | Meaning                                    |
 |-------------|-----------------|--------------------------------------------|
-| `ADMIN_ID`  | `IZWAN`         | Organiser sign-in ID                       |
-| `ADMIN_PASSWORD` | (built-in) | Overrides the built-in organiser password  |
+| `ADMIN_ID`  | (none)          | Account to change or add (with `ADMIN_PASSWORD`) |
+| `ADMIN_PASSWORD` | (none)     | Password for `ADMIN_ID`                    |
 | `PORT`      | `3000`          | HTTP port                                  |
 | `DATA_FILE` | `data/db.json`  | Where tournaments are saved                |
 

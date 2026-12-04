@@ -74,3 +74,19 @@ test('organiser can do everything; no session can do nothing', () => {
   assert.strictEqual(permission({ role: 'admin' }, t, 'setCourt', { matchId: t.matches[0].id }), null);
   assert.match(permission(null, t, 'score', { matchId: t.matches[0].id }), /sign in/);
 });
+
+test('two built-in organiser accounts; env can change one or add another', async () => {
+  const a = new Auth(fakeStore(), {});
+  assert.deepStrictEqual(a.ids, ['IZWAN', 'PNCADMIN']);
+  assert.strictEqual((await a.login('PNCADMIN', 'wrong', 'ip9')).ok, false);
+  // Changing one account's password through the environment keeps the other account.
+  const b = new Auth(fakeStore(), { ADMIN_ID: 'pncadmin', ADMIN_PASSWORD: 'new-pass' });
+  assert.deepStrictEqual(b.ids.sort(), ['IZWAN', 'PNCADMIN']);
+  const r = await b.login('PNCADMIN', 'new-pass', 'ip10');
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.who, 'PNCADMIN');
+  assert.strictEqual(b.session(r.token).who, 'PNCADMIN');
+  // A new ID adds a third account.
+  const c = new Auth(fakeStore(), { ADMIN_ID: 'GUEST', ADMIN_PASSWORD: 'x1' });
+  assert.deepStrictEqual(c.ids, ['IZWAN', 'PNCADMIN', 'GUEST']);
+});

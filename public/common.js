@@ -474,7 +474,7 @@
           const r = mode === 'pin'
             ? await fetch(`/api/tournaments/${opts.tid}/court-login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: $('#loginPin').value }) }).then((x) => x.json())
             : await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: $('#loginId').value, password: $('#loginPw').value }) }).then((x) => x.json());
-          if (r.ok) { setToken(r.token); done({ ok: true, role: r.role, tid: r.tid || null, court: r.court || null }); }
+          if (r.ok) { setToken(r.token); done({ ok: true, role: r.role, tid: r.tid || null, court: r.court || null, who: r.who || null }); }
           else err.textContent = r.error || 'Sign in failed';
         } catch { err.textContent = 'Network error'; }
         btn.disabled = false;
