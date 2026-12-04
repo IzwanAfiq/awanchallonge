@@ -367,8 +367,18 @@
   function renderResults(t, placings = []) {
     const ms = t.matches.filter((m) => m.status === 'done').sort((a, b) => b.round - a.round || (b.time || '').localeCompare(a.time || ''));
     if (!ms.length) return '<div class="glass empty-state">No results yet.</div>';
+    // Final placings, announced top to bottom; 1st to 5th are larger and highlighted.
+    const MEDAL = { 1: '🏆', 2: '🥈', 3: '🥉' };
     const podium = placings.length
-      ? `<div class="glass podium">${placings.map((p) => `<div class="place p${p.place}"><span class="pnum">${ordinal(p.place)}</span>${teamShield(t, p.teamId)}<b>${esc(teamName(t, p.teamId))}</b></div>`).join('')}</div>`
+      ? `<section class="glass podium">
+          <h3 class="podium-title">${icon('trophy')} Final placings</h3>
+          ${placings.map((p) => `<div class="place p${p.place} ${p.place <= 5 ? 'top' : ''}">
+            <span class="pnum">${ordinal(p.place)}</span>
+            ${teamShield(t, p.teamId)}
+            <b class="pname">${esc(teamName(t, p.teamId))}</b>
+            ${MEDAL[p.place] ? `<span class="medal-ico" aria-hidden="true">${MEDAL[p.place]}</span>` : ''}
+          </div>`).join('')}
+        </section>`
       : '';
     return podium + `<div class="results">${ms.map((m) => `
       <div class="result-row glass">

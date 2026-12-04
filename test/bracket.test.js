@@ -227,3 +227,18 @@ test('double elimination: losers drop into the losers bracket', () => {
   const order = (m) => m.order;
   assert.ok(l1.every((m) => order(m) > order(w1[0])));
 });
+
+test('groups: each group plays on its own court; knockout mixes courts afterwards', () => {
+  const t = createTournament({ name: 'x', format: 'group_ko', teamNames: names(12), durationSec: 600, groups: 3, advance: 2, courts: 3, startTime: '09:00', breakMin: 0 });
+  for (const m of t.matches.filter((x) => x.stage === 'group')) assert.strictEqual(m.court, `Court ${m.group + 1}`);
+  // 4 teams per group = 6 games per group, back to back on one court: 09:00 ... 09:50.
+  const times = t.matches.filter((x) => x.stage === 'group' && x.group === 0).map((x) => x.time).sort();
+  assert.deepStrictEqual(times, ['09:00', '09:10', '09:20', '09:30', '09:40', '09:50']);
+  const ko = t.matches.filter((x) => x.stage === 'ko' && x.status !== 'bye');
+  assert.ok(ko.every((x) => x.time >= '10:00'), 'knockout starts after the group stage');
+  const firstKo = ko.filter((x) => x.time === '10:00').map((x) => x.court);
+  assert.ok(new Set(firstKo).size > 1, 'knockout uses several courts');
+  // More groups than courts: groups share courts in turn (A,C on Court 1; B,D on Court 2).
+  const t2 = createTournament({ name: 'x', format: 'group_ko', teamNames: names(8), durationSec: 600, groups: 4, advance: 1, courts: 2 });
+  for (const m of t2.matches.filter((x) => x.stage === 'group')) assert.strictEqual(m.court, `Court ${(m.group % 2) + 1}`);
+});
