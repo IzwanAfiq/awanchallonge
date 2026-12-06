@@ -239,7 +239,7 @@
         }
         body = pairs.join('');
       }
-      return `<div class="round"><h3>${koRoundName(t, r)}</h3><div class="round-body">${body}</div></div>`;
+      return `<div class="round"><h3 class="stage-head ${stageClass(t, ms[0])}">${koRoundName(t, r)}</h3><div class="round-body">${body}</div></div>`;
     });
     const final = koMatches.find((m) => m.round === last);
     const champ = final && final.status === 'done' && final.winner
@@ -247,7 +247,7 @@
       : '';
     const place = t.matches.filter((m) => stageOf(t, m) === 'placement' && m.status !== 'bye').sort((a, b) => a.round - b.round || b.index - a.index);
     const placeHtml = place.length
-      ? `<div class="section-title" style="margin-top:8px">${icon('trophy')} Placement games</div><div class="round-grid">${place.map((m) => `<section class="glass round-card ${m.status === 'done' ? 'complete' : ''}"><h3>${esc(matchShort(t, m))}</h3>${matchCard(t, m)}</section>`).join('')}</div>`
+      ? `<div class="section-title" style="margin-top:8px">${icon('trophy')} Placement games</div><div class="round-grid">${place.map((m) => `<section class="glass round-card ${m.status === 'done' ? 'complete' : ''}"><h3 class="stage-head ${stageClass(t, m)}">${esc(matchShort(t, m))}</h3>${matchCard(t, m)}</section>`).join('')}</div>`
       : '';
     if (t.format === 'double_elim') return `<div class="section-title">${icon('bracket')} Winners bracket</div><div class="bracket">${cols.join('')}</div>${renderLosers(t)}`;
     return `<div class="bracket">${cols.join('')}${champ}</div>${placeHtml}`;
@@ -288,7 +288,7 @@
           ${aggCell(r, tb)}${diffCell(r, tb)}<td><b class="pts">${r.points}</b></td></tr>`).join('')}</tbody></table></div>
         <p class="muted" style="font-size:12px;margin:6px 4px 4px">Top ${t.advance} go through to the knockout.</p>
         ${tieNote(tb)}
-        ${ms.map((m) => matchCard(t, m, opts.link ? { link: opts.link(m) } : {})).join('')}
+        ${ms.map((m) => matchCard(t, m, { showStage: true, ...(opts.link ? { link: opts.link(m) } : {}) })).join('')}
       </section>`;
     }).join('')}</div>`;
   }
@@ -365,7 +365,7 @@
       const allDone = ms.every((m) => m.status === 'done');
       return `<section class="glass round-card ${allDone ? 'complete' : ''}">
         <h3>${esc(matchLabel(t, ms[0]))}${allDone ? `<span class="tick">${icon('check')}</span>` : ''}</h3>
-        ${ms.map((m) => matchCard(t, m, opts.link ? { link: opts.link(m) } : {})).join('')}
+        ${ms.map((m) => matchCard(t, m, { showStage: true, ...(opts.link ? { link: opts.link(m) } : {}) })).join('')}
       </section>`;
     }).join('')}</div>`;
   }
@@ -439,7 +439,8 @@
         </section>`
       : '';
     return podium + `<div class="results">${ms.map((m) => `
-      <div class="result-row glass">
+      <div class="result-row glass ${stageClass(t, m)}">
+        <div class="rr-stage">${stageTag(t, m)}</div>
         <span class="rt ${m.winner === m.teamA ? 'win' : ''}">${teamShield(t, m.teamA)}<span>${esc(teamName(t, m.teamA))}</span></span>
         <span class="rs" title="${esc(matchLabel(t, m))}">${m.scoreA} – ${m.scoreB}</span>
         <span class="rt r ${m.winner === m.teamB ? 'win' : ''}"><span>${esc(teamName(t, m.teamB))}</span>${teamShield(t, m.teamB)}</span>

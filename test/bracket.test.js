@@ -277,3 +277,8 @@ test('tie-breaks: difference, points scored, head-to-head, organiser decision', 
   const r1 = standings(u);
   assert.deepStrictEqual(r1.map((r) => r.tb), ['diff', 'diff', 'diff']);
 });
+
+test('no tie-break marks before any game is played', () => {
+  const t = createTournament({ name: 'x', format: 'group_ko', teamNames: names(8), durationSec: 60, groups: 2, advance: 2 });
+  assert.ok(groupStandings(t).every((g) => g.rows.every((r) => r.tb === null)));
+});
