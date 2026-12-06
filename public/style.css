@@ -485,3 +485,37 @@ dialog::backdrop { background: rgba(5, 3, 20, 0.75); backdrop-filter: blur(3px);
 .lb-round .round-body { justify-content: space-around; }
 .gf-round h3 { background: rgba(245, 158, 11, 0.28); border-color: rgba(251, 191, 36, 0.55); }
 .lb-round .slot::before, .gf-round .slot::before { display: none; }
+
+/* Stage colours: group / early knockout / quarterfinal / semifinal / final / placement / losers bracket */
+.s-group { --stage: #14b8a6; --stage-2: #0f766e; }
+.s-early { --stage: #3b82f6; --stage-2: #1d4ed8; }
+.s-qf { --stage: #f97316; --stage-2: #c2410c; }
+.s-semi { --stage: #ec4899; --stage-2: #be185d; }
+.s-final { --stage: #f59e0b; --stage-2: #b45309; }
+.s-place { --stage: #a855f7; --stage-2: #7e22ce; }
+.s-lb { --stage: #ef4444; --stage-2: #b91c1c; }
+.mcard[class*="s-"] { border-left: 5px solid var(--stage); }
+.stage-band { margin: -8px -10px 8px; padding: 7px 12px; border-radius: 10px 10px 0 0; background: linear-gradient(90deg, var(--stage-2), var(--stage)); color: #fff; font-family: var(--title); font-size: 17px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+.mcard[class*="s-"] .stage-band { margin-left: -10px; border-top-left-radius: 6px; }
+.stage-tag { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 8px; background: linear-gradient(90deg, var(--stage-2), var(--stage)); color: #fff; font-family: var(--title); font-weight: 800; font-size: 14px; letter-spacing: 0.04em; text-transform: uppercase; box-shadow: 0 0 14px color-mix(in srgb, var(--stage) 45%, transparent); }
+.stage-tag.big { font-size: 20px; padding: 7px 16px; border-radius: 10px; }
+.bm-stage { margin-bottom: 6px; }
+.bm-stage .stage-tag { font-size: 15px; }
+.board-match.live .bm-stage .stage-tag { font-size: 18px; }
+.sched-row .tag[class*="s-"] { border-color: var(--stage); color: #fff; background: color-mix(in srgb, var(--stage) 30%, transparent); }
+
+/* Tie-break explanation */
+.standings td.agg { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.standings td.tb { box-shadow: inset 0 0 0 2px #fbbf24; color: #fde68a; font-weight: 800; border-radius: 6px; }
+.tie-note { margin: 6px 4px 12px; padding: 10px 12px; border-radius: 10px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(251, 191, 36, 0.35); font-size: 13px; line-height: 1.5; }
+.tie-note p { margin: 0; color: var(--muted); }
+.tie-note ul { margin: 6px 0 0; padding-left: 18px; }
+.tie-note li + li { margin-top: 4px; }
+.tb-tag { font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 4px; margin-left: 4px; background: rgba(251, 191, 36, 0.25); border: 1px solid #fbbf24; color: #fde68a; }
+.tb-tag.warn { background: rgba(244, 63, 94, 0.25); border-color: #fb7185; color: #fecdd3; }
+.still-level { color: #fecdd3; }
+.mini-wrap { overflow-x: auto; }
+.standings.mini th, .standings.mini td { padding: 6px 3px; }
+.standings.mini .tcell { gap: 6px; }
+.standings.mini .tcell b { font-size: 12.5px; }
+.standings.mini .tb-tag, .standings.mini .q-tag { margin-left: 2px; padding: 1px 4px; }

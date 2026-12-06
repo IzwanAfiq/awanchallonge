@@ -10,7 +10,7 @@ const Store = require('./lib/store');
 const { startTunnel } = require('./lib/tunnel');
 const Auth = require('./lib/auth');
 const { permission, courtPins } = Auth;
-const { createTournament, updateSetup, applyAction, standings, groupStandings, placings, isStarted, migrate } = require('./lib/bracket');
+const { createTournament, updateSetup, applyAction, standings, groupStandings, placings, isStarted, migrate, setTieOrder } = require('./lib/bracket');
 
 const PORT = Number(process.env.PORT) || 3000;
 // Online mode (public link for guests on any network) is on unless --offline or OFFLINE=1.
@@ -180,6 +180,21 @@ app.put('/api/tournaments/:id/setup', (req, res) => {
     res.json({ ok: true, rebuilt: r.rebuilt });
   } catch (e) {
     Object.assign(t, JSON.parse(before)); // leave the tournament exactly as it was
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// Organiser: order for teams level on everything (key = group index, or 'all' for a round robin).
+app.put('/api/tournaments/:id/tie-order', (req, res) => {
+  if (!authed(req)) return res.status(401).json({ error: 'Please sign in' });
+  const t = store.get(req.params.id);
+  if (!t) return res.status(404).json({ error: 'Not found' });
+  try {
+    setTieOrder(t, String((req.body || {}).key), (req.body || {}).order);
+    store.save();
+    broadcast(t);
+    res.json({ ok: true });
+  } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });

@@ -7,6 +7,7 @@
 (function () {
   let ctx = null;
   let noise = null;
+  let master = null;
   const KEY = 'tourney-sound';
 
   function context() {
@@ -26,14 +27,38 @@
     return noise;
   }
 
+  // Loudness chain: boost, then a fast compressor/limiter so the whistle plays close to the
+  // device's maximum volume without crackling.
+  function masterIn(c) {
+    if (master && master.context === c) return master;
+    const boost = c.createGain();
+    boost.gain.value = 5;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -30;
+    comp.knee.value = 2;
+    comp.ratio.value = 20;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.12;
+    const out = c.createGain();
+    out.gain.value = 2.4; // drive into the soft clipper: loud, never above full scale
+    // Soft clipper as a safety net: rounds off any peak instead of crackling.
+    const clip = c.createWaveShaper();
+    const curve = new Float32Array(2048);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh((i / (curve.length - 1)) * 2 - 1) / Math.tanh(1) * 0.98;
+    clip.curve = curve;
+    boost.connect(comp).connect(out).connect(clip).connect(c.destination);
+    master = boost;
+    return master;
+  }
+
   // One blast of a pea whistle: a ~3 kHz tone with the "pea" trill (fast wobble) plus breath noise.
   function blast(c, t0, dur) {
     const out = c.createGain();
     out.gain.setValueAtTime(0.0001, t0);
-    out.gain.exponentialRampToValueAtTime(0.5, t0 + 0.03);
-    out.gain.setValueAtTime(0.5, t0 + dur - 0.06);
+    out.gain.exponentialRampToValueAtTime(1.0, t0 + 0.03);
+    out.gain.setValueAtTime(1.0, t0 + dur - 0.06);
     out.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    out.connect(c.destination);
+    out.connect(masterIn(c));
 
     const tone = c.createOscillator();
     tone.type = 'sine';
@@ -57,7 +82,7 @@
     edge.type = 'triangle';
     edge.frequency.setValueAtTime(5900, t0);
     const edgeGain = c.createGain();
-    edgeGain.gain.value = 0.08;
+    edgeGain.gain.value = 0.14; // more shrill edge cuts through crowd noise
     pitchDepth.connect(edge.frequency);
     edge.connect(edgeGain).connect(trem);
 

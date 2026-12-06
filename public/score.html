@@ -141,7 +141,7 @@
       view.innerHTML = roleBanner() + pinPanel() +
         groups.filter(([, , ms]) => ms.length).map(([ic, title, ms]) => `
           <div class="list-group"><h2>${T.icon(ic)} ${title} (${ms.length})</h2>
-            ${ms.map((m) => `<div class="muted" style="font-size:12px;margin:0 0 3px 4px">${T.esc(T.matchLabel(t, m))}${isScorer() && canEdit(m) ? '<span class="mine-tag">YOUR COURT</span>' : ''}</div>${T.matchCard(t, m, { link: playable(m) ? '#m=' + m.id : undefined })}`).join('')}
+            ${ms.map((m) => `${isScorer() && canEdit(m) ? '<div style="margin:0 0 3px 4px"><span class="mine-tag">YOUR COURT</span></div>' : ''}${T.matchCard(t, m, { link: playable(m) ? '#m=' + m.id : undefined, showStage: true })}`).join('')}
           </div>`).join('');
       if (openPanel && document.getElementById('pinPanel')) document.getElementById('pinPanel').open = true;
       const s = document.getElementById('signin');
@@ -184,7 +184,7 @@
       for (const k of ['court', 'mtime']) { const el = document.getElementById(k); if (el && document.activeElement === el) keep[k] = el.value; }
       view.innerHTML = `
         <div class="scorer ${done || !edit ? 'locked' : ''}">
-          <div class="head-chip"><span class="pill">${T.esc(T.matchLabel(t, m))}</span>${m.court || m.time ? `<span class="pill">${T.icon('court')}${T.esc([m.court, m.time].filter(Boolean).join(' · '))}</span>` : ''}${m.status === 'live' ? '<span class="badge live" style="align-self:center">LIVE</span>' : ''}</div>
+          <div class="head-chip">${T.stageTag(t, m, 'big')}${m.court || m.time ? `<span class="pill">${T.icon('court')}${T.esc([m.court, m.time].filter(Boolean).join(' · '))}</span>` : ''}${m.status === 'live' ? '<span class="badge live" style="align-self:center">LIVE</span>' : ''}</div>
           ${done ? `<div class="done-banner">${T.icon('check')} Final${winnerName ? ' · ' + T.esc(winnerName) + ' won' : ' · Draw'}</div>` : ''}
           ${lockMsg}
           <div class="glass clock-panel">
@@ -224,6 +224,11 @@
       if (act === 'score') { p.team = btn.dataset.team; p.delta = +btn.dataset.delta; navigator.vibrate?.(15); }
       if (act === 'timerAdjust') p.seconds = +btn.dataset.seconds;
       if (act === 'setCourt') { p.court = document.getElementById('court').value; p.time = document.getElementById('mtime').value; }
+      // Guard against starting a knockout game by mistake while the group stage is still running.
+      if ((act === 'timerStart' || act === 'score') && m.status === 'pending' && t.format === 'group_ko' && (m.stage || 'group') !== 'group') {
+        const left = t.matches.filter((x) => x.stage === 'group' && x.status !== 'done').length;
+        if (left > 0 && !confirm(`⚠ ${T.matchLabel(t, m).toUpperCase()} match\n\n${left} group game${left > 1 ? 's are' : ' is'} not finished yet.\n\nStart ${T.teamName(t, m.teamA)} vs ${T.teamName(t, m.teamB)} anyway?`)) return;
+      }
       if (act === 'timerReset' && !confirm('Reset the timer to the full time limit?')) return;
       if (act === 'reopen' && !confirm('Reopen this match to change the score?')) return;
       if (act === 'finish') {

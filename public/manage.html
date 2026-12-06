@@ -118,6 +118,7 @@
       const list = [['participants', 'users', 'Participants']];
       if (tt.format === 'group_ko') list.push(['groups', 'users', 'Groups']);
       if (tt.format !== 'round_robin') list.push(['bracket', 'bracket', 'Bracket']);
+      if (tt.format === 'group_ko' || tt.format === 'round_robin') list.push(['ties', 'chart', 'Tie-breaks']);
       list.push(['settings', 'edit', 'Settings'], ['pins', 'lock', 'Court PINs']);
       return list;
     }
@@ -145,6 +146,7 @@
       else if (tab === 'groups') renderGroupsTab();
       else if (tab === 'bracket') renderBracketTab();
       else if (tab === 'settings') renderSettings();
+      else if (tab === 'ties') renderTies();
       else renderPins();
     }
 
@@ -365,6 +367,66 @@
         if (s && s.tournament) { state = s; T.setCurrent(s.tournament); }
         render();
       }
+    }
+
+    // Teams level on everything (points, difference, points scored and head-to-head):
+    // the organiser puts them in order after a play-off or draw.
+    let tieDraft = {}; // key -> [teamId] being edited
+    function tieClusters() {
+      const tt = t();
+      const sources = tt.format === 'group_ko'
+        ? (state.groups || []).map((g) => ({ key: String(g.group), name: g.name, rows: g.rows }))
+        : [{ key: 'all', name: 'League table', rows: state.standings || [] }];
+      const out = [];
+      for (const src of sources) {
+        const rows = src.rows;
+        for (let i = 0; i < rows.length; ) {
+          let j = i;
+          const same = (a, b) => a.points === b.points && a.diff === b.diff && a.pf === b.pf && (a.tb === 'name' || a.tb === 'manual') && (b.tb === 'name' || b.tb === 'manual');
+          while (j + 1 < rows.length && same(rows[j + 1], rows[i])) j++;
+          if (j > i) out.push({ key: src.key, name: src.name, from: i + 1, rows: rows.slice(i, j + 1) });
+          i = j + 1;
+        }
+      }
+      return out;
+    }
+    function renderTies() {
+      const clusters = tieClusters();
+      if (!clusters.length) {
+        view.innerHTML = `<div class="glass empty-state">${T.icon('check')} No ties to decide. Every team is separated by points, score difference, points scored or head-to-head.</div>`;
+        return;
+      }
+      view.innerHTML = `<p class="muted" style="margin:0 0 12px">These teams are level on points, score difference, points scored <b>and</b> head-to-head. Hold a play-off or a draw, then put them in the final order here. The tables (and who goes through to the knockout) update straight away.</p>` +
+        clusters.map((c, ci) => {
+          const draftKey = c.key + ':' + c.from;
+          if (!tieDraft[draftKey]) tieDraft[draftKey] = c.rows.map((r) => r.teamId);
+          const order = tieDraft[draftKey];
+          return `<section class="glass panel" style="margin-bottom:14px">
+            <div class="section-title" style="margin:0 0 8px">${T.icon('users')} ${T.esc(c.name)} · places ${c.from}–${c.from + c.rows.length - 1}
+              ${c.rows.every((r) => r.tb === 'manual') ? '<span class="badge green">DECIDED</span>' : '<span class="badge live" style="animation:none">TO DECIDE</span>'}</div>
+            <p class="muted" style="font-size:13px;margin:0 0 10px">${c.rows[0].points} pts, ${c.rows[0].diff > 0 ? '+' : ''}${c.rows[0].diff} difference, ${c.rows[0].pf} points scored each.</p>
+            <div class="p-list">${order.map((tid, i) => `<div class="p-row"><span class="rank">${c.from + i}</span>${T.teamShield(t(), tid)}<b class="grow">${T.esc(T.teamName(t(), tid))}</b>
+              <span class="p-btns"><button class="icon-btn" data-tie="${ci}" data-i="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button><button class="icon-btn" data-tie="${ci}" data-i="${i}" data-d="1" ${i === order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button></span></div>`).join('')}</div>
+            <div class="row" style="margin-top:10px"><button class="btn primary" data-save-tie="${ci}">${T.icon('check')} Save this order</button></div>
+          </section>`;
+        }).join('');
+      view.querySelectorAll('[data-tie]').forEach((b) => (b.onclick = () => {
+        const c = clusters[+b.dataset.tie];
+        const order = tieDraft[c.key + ':' + c.from];
+        const i = +b.dataset.i, j = i + +b.dataset.d;
+        [order[i], order[j]] = [order[j], order[i]];
+        renderTies();
+      }));
+      view.querySelectorAll('[data-save-tie]').forEach((b) => (b.onclick = async () => {
+        const c = clusters[+b.dataset.saveTie];
+        // One saved order per group: combine every decided tie in that group.
+        const order = clusters.filter((x) => x.key === c.key).flatMap((x) => tieDraft[x.key + ':' + x.from]);
+        const r = await T.api(`/api/tournaments/${id}/tie-order`, { method: 'PUT', body: JSON.stringify({ key: c.key, order }) });
+        const j = await r.json();
+        if (!r.ok) return T.toast(j.error || 'Could not save');
+        tieDraft = {};
+        T.toast('Order saved', 'ok');
+      }));
     }
 
     async function loadPins() {

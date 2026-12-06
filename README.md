@@ -13,6 +13,8 @@ A lightweight tournament bracket system, inspired by [evroon/bracket](https://gi
 - **Court scorers:** each court has its own PIN (Court 1 = `1111`, Court 2 = `2222`, and so on). Several scorers can enter scores at the same time, but each one can only score and run the clock for matches on their own court.
 - **Courts & schedule:** set the number of courts, a start time and a break, and matches are given a court and start time automatically. You can change them per match.
 - **Online link for guests:** `npm start` also creates a free public link (Cloudflare quick tunnel, no account needed), so the QR code works on mobile data and any network, not just your Wi-Fi.
+- **Group tables explain the ranking:** each table shows the aggregate (total points scored–conceded) and, when teams are level on points, highlights what separated them and says why. Ranking: points → score difference → total points scored → head-to-head → organiser decision. Teams level on everything are flagged **TIE**; the organiser sets their order in **Manage → Tie-breaks** after a play-off or draw.
+- **Colour-coded stages:** every match shows a big coloured label (Group = teal, Quarterfinal = orange, Semifinal = pink, Final = gold, placement games = purple, losers bracket = red). Scorers get a warning before starting a knockout game while group games are still unfinished.
 - **Referee whistle:** one whistle when the clock starts, two when it's paused, and a long + short whistle when a match finishes. It plays on the scorer's phone and on the live display.
 - Neon esports-style interface that works on a TV, a laptop and a phone.
 

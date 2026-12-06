@@ -125,6 +125,20 @@
     const rn = 'Round ' + String(m.round).padStart(2, '0');
     return t.format === 'group_ko' && m.group !== null && m.group !== undefined ? `${groupName(m.group)} · ${rn}` : rn;
   }
+  // Colour group for a match's stage: group, early knockout, quarterfinal, semifinal, final,
+  // placement game, losers bracket. Used for labels, card edges and schedule tags.
+  function stageClass(t, m) {
+    const st = stageOf(t, m);
+    if (st === 'group') return 's-group';
+    if (st === 'placement') return 's-place';
+    if (st === 'lb') return 's-lb';
+    if (st === 'gf') return 's-final';
+    const ko = t.matches.filter((x) => stageOf(t, x) === 'ko');
+    const left = Math.max(...ko.map((x) => x.round)) - m.round;
+    return left === 0 ? 's-final' : left === 1 ? 's-semi' : left === 2 ? 's-qf' : 's-early';
+  }
+  const stageTag = (t, m, extra = '') => `<span class="stage-tag ${stageClass(t, m)} ${extra}">${esc(matchLabel(t, m))}</span>`;
+
   // Short name of a specific match, e.g. "Semifinal 2".
   function matchShort(t, m) {
     const st = stageOf(t, m);
@@ -194,13 +208,14 @@
     return bits.length ? `<div class="chip ${m.status === 'live' ? 'live' : ''}">${bits.join(' <i>|</i> ')}</div>` : '';
   }
 
-  function matchCard(t, m, { link, showChip = true } = {}) {
+  function matchCard(t, m, { link, showChip = true, showStage = false } = {}) {
     const meta = [];
     if (m.status === 'live') meta.push('<span class="badge live">LIVE</span>' + timerHtml(m));
     else if (m.status === 'pending' && m.teamA && m.teamB) meta.push(`<span class="muted">${m.time && !showChip ? icon('clock') + esc(m.time) : 'Time limit'}</span>` + timerHtml(m, 'idle'));
     else if (m.status === 'done') meta.push('<span class="badge done">FINAL</span>');
     const tag = link ? 'a' : 'div';
-    return `<${tag}${link ? ` href="${link}"` : ''} class="mcard ${m.status}" data-id="${m.id}">
+    return `<${tag}${link ? ` href="${link}"` : ''} class="mcard ${m.status} ${stageClass(t, m)}" data-id="${m.id}">
+      ${showStage ? `<div class="stage-band">${esc(matchLabel(t, m))}</div>` : ''}
       ${showChip ? chip(m) : ''}
       ${teamLine(t, m, 'A')}${teamLine(t, m, 'B')}
       ${meta.length ? `<div class="meta">${meta.join('')}</div>` : ''}
@@ -262,18 +277,59 @@
     if (!groups || !groups.length) return '';
     return `<div class="group-grid">${groups.map((g) => {
       const ms = t.matches.filter((m) => stageOf(t, m) === 'group' && m.group === g.group);
+      const tb = tieBreaks(g.rows);
       return `<section class="glass group-card">
         <h3 class="group-head">${icon('users')} ${esc(g.name)}${g.complete ? '<span class="badge green">DONE</span>' : ''}</h3>
-        <table class="standings mini"><thead><tr><th>#</th><th class="l">Team</th><th>P</th><th>W/D/L</th><th>+/-</th><th>Pts</th></tr></thead>
+        <div class="mini-wrap"><table class="standings mini"><thead><tr><th>#</th><th class="l">Team</th><th>P</th><th>W/D/L</th><th title="Points scored – conceded">Agg</th><th>+/-</th><th>Pts</th></tr></thead>
         <tbody>${g.rows.map((r, i) => `<tr class="${i < t.advance ? 'qual' : ''}">
           <td><span class="rank">${i + 1}</span></td>
-          <td class="l"><span class="tcell">${teamShield(t, r.teamId)}<b>${esc(r.name)}</b>${i < t.advance && g.complete ? '<span class="q-tag">Q</span>' : ''}</span></td>
+          <td class="l"><span class="tcell">${teamShield(t, r.teamId)}<b>${esc(r.name)}</b>${tbBadge(r)}${i < t.advance && g.complete ? '<span class="q-tag">Q</span>' : ''}</span></td>
           <td>${r.played}</td><td class="wdl"><span class="w">${r.won}</span>/<span class="d">${r.drawn}</span>/<span class="lo">${r.lost}</span></td>
-          <td>${r.diff > 0 ? '+' : ''}${r.diff}</td><td><b class="pts">${r.points}</b></td></tr>`).join('')}</tbody></table>
-        <p class="muted" style="font-size:12px;margin:6px 4px 10px">Top ${t.advance} go through to the knockout.</p>
+          ${aggCell(r, tb)}${diffCell(r, tb)}<td><b class="pts">${r.points}</b></td></tr>`).join('')}</tbody></table></div>
+        <p class="muted" style="font-size:12px;margin:6px 4px 4px">Top ${t.advance} go through to the knockout.</p>
+        ${tieNote(tb)}
         ${ms.map((m) => matchCard(t, m, opts.link ? { link: opts.link(m) } : {})).join('')}
       </section>`;
     }).join('')}</div>`;
+  }
+
+  // Explain how teams level on points were separated. Ranking rule (same as the server):
+  // points, then score difference (+/-), then total points scored, then name.
+  // Returns { cell: Map(teamId -> 'diff' | 'pf' | 'name'), notes: [html] }.
+  function tieBreaks(rows) {
+    // The server marks each row in a group of teams level on points with what separated it
+    // (r.tb): 'diff', 'pf', 'h2h', 'manual' (organiser decision) or 'name' (still level).
+    const cell = new Map();
+    const notes = [];
+    const sign = (n) => (n > 0 ? '+' : '') + n;
+    for (let i = 0; i < rows.length; ) {
+      let j = i;
+      while (j + 1 < rows.length && rows[j + 1].points === rows[i].points) j++;
+      const group = rows.slice(i, j + 1);
+      i = j + 1;
+      if (group.length < 2 || !group.some((r) => r.played)) continue;
+      group.forEach((r) => cell.set(r.teamId, r.tb));
+      const list = group.map((r) => `<b>${esc(r.name)}</b> (${sign(r.diff)}, scored ${r.pf})`).join(', ');
+      const kinds = new Set(group.map((r) => r.tb));
+      const parts = [];
+      if (kinds.has('diff')) parts.push('<b>score difference (+/-)</b>');
+      if (kinds.has('pf')) parts.push('<b>total points scored</b>');
+      if (kinds.has('h2h')) parts.push('<b>head-to-head</b> (results between these teams)');
+      let why = parts.length ? `Separated by ${parts.join(', then ')}.` : '';
+      const manual = group.filter((r) => r.tb === 'manual');
+      const still = group.filter((r) => r.tb === 'name');
+      if (manual.length) why += ` ${manual.map((r) => esc(r.name)).join(', ')}: level on everything, <b>order decided by the organiser</b> (play-off / draw).`;
+      if (still.length) why += ` <span class="still-level">${still.map((r) => esc(r.name)).join(', ')} are level on everything, including head-to-head. Shown A–Z for now: the organiser should decide (play-off or draw).</span>`;
+      notes.push(`<li>Level on <b>${group[0].points} pts</b>: ${list}. ${why}</li>`);
+    }
+    return { cell, notes };
+  }
+  const tbClass = (tb, r, col) => (tb.cell.get(r.teamId) === col ? 'tb' : '');
+  const tbBadge = (r) => (r.tb === 'h2h' ? '<span class="tb-tag" title="Decided by head-to-head">H2H</span>' : r.tb === 'manual' ? '<span class="tb-tag" title="Decided by the organiser">ORG</span>' : r.tb === 'name' ? '<span class="tb-tag warn" title="Level on everything">TIE</span>' : '');
+  const aggCell = (r, tb) => `<td class="agg ${tbClass(tb, r, 'pf')}" title="Points scored – conceded">${r.pf}–${r.pa}</td>`;
+  const diffCell = (r, tb) => `<td class="${tbClass(tb, r, 'diff')}">${r.diff > 0 ? '+' : ''}${r.diff}</td>`;
+  function tieNote(tb) {
+    return `<div class="tie-note"><p><b>How teams are ranked:</b> 1. Points (win 3, draw 1) → 2. Score difference (+/-) → 3. Total points scored (Agg = scored–conceded) → 4. Head-to-head → 5. Organiser decision (play-off / draw).</p>${tb.notes.length ? `<ul>${tb.notes.join('')}</ul>` : ''}</div>`;
   }
 
   function medal(rank) {
@@ -282,21 +338,22 @@
   }
 
   function renderStandings(t, rows) {
+    const tb = tieBreaks(rows);
     return `<div class="glass table-wrap"><table class="standings">
-      <thead><tr><th>#</th><th class="l">Team</th><th>P</th><th>W / D / L</th><th>+/-</th><th>Pts</th><th class="hide-sm">Win rate</th></tr></thead>
+      <thead><tr><th>#</th><th class="l">Team</th><th>P</th><th>W / D / L</th><th title="Points scored – conceded">Agg</th><th>+/-</th><th>Pts</th><th class="hide-sm">Win rate</th></tr></thead>
       <tbody>${rows.map((r, i) => {
         const rate = r.played ? Math.round((r.won / r.played) * 1000) / 10 : 0;
         const rc = !r.played ? '' : rate >= 75 ? 'good' : rate >= 34 ? 'mid' : 'bad';
         return `<tr class="${i === 0 && r.played ? 'lead' : ''}">
           <td>${rows.some((x) => x.played) ? medal(i + 1) : `<span class="rank">${i + 1}</span>`}</td>
-          <td class="l"><span class="tcell">${teamShield(t, r.teamId)}<b>${esc(r.name)}</b></span></td>
+          <td class="l"><span class="tcell">${teamShield(t, r.teamId)}<b>${esc(r.name)}</b>${tbBadge(r)}</span></td>
           <td>${r.played}</td>
           <td class="wdl"><span class="w">${r.won}</span> / <span class="d">${r.drawn}</span> / <span class="lo">${r.lost}</span></td>
-          <td>${r.diff > 0 ? '+' : ''}${r.diff}</td>
+          ${aggCell(r, tb)}${diffCell(r, tb)}
           <td><b class="pts">${r.points}</b></td>
           <td class="hide-sm"><span class="rate ${rc}">${r.played ? rate + '%' : '–'}</span></td>
         </tr>`;
-      }).join('')}</tbody></table></div>`;
+      }).join('')}</tbody></table>${tieNote(tb)}</div>`;
   }
 
   // "Match dashboard" style: one card per round, matches inside with court/time chips.
@@ -332,7 +389,7 @@
             <span class="vs">${m.status === 'pending' ? 'VS' : `${m.scoreA}-${m.scoreB}`}</span>
             <span class="tb"><span>${esc(teamName(t, m.teamB) || 'TBD')}</span>${teamShield(t, m.teamB)}</span>
           </span>
-          <span class="tag hide-sm">${esc(matchLabel(t, m))}</span>
+          <span class="tag hide-sm ${stageClass(t, m)}">${esc(matchLabel(t, m))}</span>
         </div>`).join('')}
       </section>`;
     }).join('')}</div>`;
@@ -350,6 +407,7 @@
       const big = (m, isLive) => `
         <div class="board-match ${isLive ? 'live' : ''}">
           <div class="bm-teams">
+            <div class="bm-stage">${stageTag(t, m)}</div>
             <div class="bm-t">${teamShield(t, m.teamA)}<span>${esc(teamName(t, m.teamA))}</span><b>${isLive ? m.scoreA : ''}</b></div>
             <div class="bm-t">${teamShield(t, m.teamB)}<span>${esc(teamName(t, m.teamB))}</span><b>${isLive ? m.scoreB : ''}</b></div>
           </div>
@@ -513,7 +571,7 @@
 
   window.T = {
     socket, now, esc, remaining, fmtClock, fmtDuration, icon, shield, teamShield, teamName, teamColor, roundName, matchLabel, srcLabel, groupName, ordinal, timerHtml,
-    matchCard, renderBracket, renderGroups, renderStandings, renderRounds, renderSchedule, renderCourtBoard, renderResults, courts,
+    matchCard, stageClass, stageTag, renderBracket, renderGroups, renderStandings, renderRounds, renderSchedule, renderCourtBoard, renderResults, courts,
     getToken, me, isSignedIn, courtNumber, signIn, signOut, api, action, toast,
     setCurrent: (t) => (current = t),
   };

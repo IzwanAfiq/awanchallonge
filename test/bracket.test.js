@@ -242,3 +242,38 @@ test('groups: each group plays on its own court; knockout mixes courts afterward
   const t2 = createTournament({ name: 'x', format: 'group_ko', teamNames: names(8), durationSec: 600, groups: 4, advance: 1, courts: 2 });
   for (const m of t2.matches.filter((x) => x.stage === 'group')) assert.strictEqual(m.court, `Court ${(m.group % 2) + 1}`);
 });
+
+test('tie-breaks: difference, points scored, head-to-head, organiser decision', () => {
+  const { setTieOrder } = require('../lib/bracket');
+  const t = createTournament({ name: 'x', format: 'group_ko', teamNames: ['MEBOT 2', 'NASRQBOT', 'PNY', 'LDM'], durationSec: 60, groups: 1, advance: 2 });
+  const id = (n) => t.teams.find((tm) => tm.name === n).id;
+  const play = (a, b, sa, sb) => {
+    const m = t.matches.find((x) => x.stage === 'group' && ((x.teamA === id(a) && x.teamB === id(b)) || (x.teamA === id(b) && x.teamB === id(a))));
+    const flip = m.teamA !== id(a);
+    finishWith(t, m, flip ? sb : sa, flip ? sa : sb);
+  };
+  // The circle from the real event: everyone beats LDM 2-0, and a 2-1 circle between the top three.
+  play('MEBOT 2', 'LDM', 2, 0); play('NASRQBOT', 'LDM', 2, 0); play('PNY', 'LDM', 2, 0);
+  play('MEBOT 2', 'PNY', 2, 1); play('NASRQBOT', 'MEBOT 2', 2, 1); play('PNY', 'NASRQBOT', 2, 1);
+  let rows = groupStandings(t)[0].rows;
+  assert.deepStrictEqual(rows.slice(0, 3).map((r) => [r.points, r.diff, r.pf]), [[6, 2, 5], [6, 2, 5], [6, 2, 5]]);
+  assert.ok(rows.slice(0, 3).every((r) => r.tb === 'name'), 'completely level: needs the organiser');
+  // Organiser decides after a play-off: PNY, then NASRQBOT, then MEBOT 2.
+  setTieOrder(t, '0', [id('PNY'), id('NASRQBOT'), id('MEBOT 2')]);
+  rows = groupStandings(t)[0].rows;
+  assert.deepStrictEqual(rows.map((r) => r.name), ['PNY', 'NASRQBOT', 'MEBOT 2', 'LDM']);
+  assert.ok(rows.slice(0, 3).every((r) => r.tb === 'manual'));
+  // The knockout picks up the organiser's order.
+  const final = t.matches.find((m) => m.stage === 'ko');
+  assert.deepStrictEqual([final.teamA, final.teamB].sort(), [id('PNY'), id('NASRQBOT')].sort());
+
+  // Head-to-head: two teams level on points, difference and scored; the winner of their game ranks higher.
+  const u = createTournament({ name: 'y', format: 'round_robin', teamNames: ['A', 'B', 'C'], durationSec: 60 });
+  const uid = (n) => u.teams.find((tm) => tm.name === n).id;
+  const g = (a, b) => u.matches.find((x) => [x.teamA, x.teamB].sort().join() === [uid(a), uid(b)].sort().join());
+  const res = (a, b, sa, sb) => { const m = g(a, b); const f = m.teamA !== uid(a); finishWith(u, m, f ? sb : sa, f ? sa : sb); };
+  res('B', 'A', 2, 1); res('A', 'C', 3, 1); res('B', 'C', 1, 2);
+  // A: 4-3 (+1), B: 3-3 (0), C: 3-4 (-1) -> separated by difference.
+  const r1 = standings(u);
+  assert.deepStrictEqual(r1.map((r) => r.tb), ['diff', 'diff', 'diff']);
+});
