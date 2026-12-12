@@ -9,12 +9,13 @@
     "offline": "node server.js --offline"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.19"
   },
   "license": "MIT",
   "dependencies": {
     "cloudflared": "0.7.3",
     "express": "^5.1.0",
+    "mongodb": "7.9.1",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1"
   }

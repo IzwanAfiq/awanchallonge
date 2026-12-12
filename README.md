@@ -85,6 +85,22 @@ There are two organiser accounts, `IZWAN` and `PNCADMIN`, each with its own pass
 
 For scoring over mobile data instead of Wi-Fi, deploy the app to any Node host (Render, Railway, Fly.io, a VPS). Use HTTPS there so the password isn't sent in the clear.
 
+## Put it online for free (no laptop needed)
+
+Uses two free services: **Render** (runs the app) and **MongoDB Atlas** (saves tournaments).
+Render's free plan wipes local files when the app sleeps, so the database is required there.
+
+1. **MongoDB Atlas:** create a free account, create a free **M0** cluster, add a database user
+   (username + password), and under *Network Access* allow `0.0.0.0/0` (Render's address changes).
+   Copy the connection string (`mongodb+srv://...`) and put your database password into it.
+2. **Render:** sign in with GitHub, choose **New → Blueprint**, pick this repository. Render reads
+   `render.yaml`; paste the Atlas connection string as `MONGODB_URI` and create.
+3. Open the `https://...onrender.com` address Render gives you. The QR code uses it automatically.
+
+Free plan notes: the app sleeps after 15 minutes with no visitors and takes about a minute to wake,
+so open it a few minutes before the event. While any page (TV, scorer phone) is open it stays awake.
+Every push to `main` on GitHub redeploys it automatically.
+
 ## Settings (environment variables)
 
 | Variable    | Default         | Meaning                                    |
@@ -92,7 +108,9 @@ For scoring over mobile data instead of Wi-Fi, deploy the app to any Node host (
 | `ADMIN_ID`  | (none)          | Account to change or add (with `ADMIN_PASSWORD`) |
 | `ADMIN_PASSWORD` | (none)     | Password for `ADMIN_ID`                    |
 | `PORT`      | `3000`          | HTTP port                                  |
-| `DATA_FILE` | `data/db.json`  | Where tournaments are saved                |
+| `DATA_FILE` | `data/db.json`  | Where tournaments are saved (laptop)       |
+| `MONGODB_URI` | (none)        | Save tournaments in MongoDB instead (needed for free online hosting) |
+| `PUBLIC_URL` | (none)         | The app's public web address, if hosted somewhere other than Render |
 
 ## Pages
 

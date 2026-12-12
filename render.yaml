@@ -1,0 +1,16 @@
+# Render Blueprint: free online hosting for PNC RoboArena.
+# In Render: New -> Blueprint -> pick this GitHub repo. Paste your MongoDB Atlas
+# connection string when asked for MONGODB_URI (tournaments are saved there).
+services:
+  - type: web
+    name: pnc-roboarena
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/tournaments
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI
+        sync: false

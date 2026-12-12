@@ -14,13 +14,14 @@ const { createTournament, updateSetup, applyAction, standings, groupStandings, p
 
 const PORT = Number(process.env.PORT) || 3000;
 // Online mode (public link for guests on any network) is on unless --offline or OFFLINE=1.
-const ONLINE = !process.argv.includes('--offline') && !process.env.OFFLINE;
-let publicUrl = null;
+// Hosted on a website (e.g. Render): it already has a public https address, so no tunnel.
+const HOSTED_URL = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || null;
+const ONLINE = !HOSTED_URL && !process.argv.includes('--offline') && !process.env.OFFLINE;
+let publicUrl = HOSTED_URL;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'db.json');
 
-const store = new Store(DATA_FILE);
+const store = new Store(DATA_FILE, { mongoUri: process.env.MONGODB_URI || null });
 const auth = new Auth(store);
-store.list().forEach(migrate); // upgrade tournaments saved by older versions
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
@@ -82,7 +83,9 @@ app.get('/api/tournaments/:id', (req, res) => {
   res.json(payload(t));
 });
 
-app.set('trust proxy', 'loopback');
+// Behind a hosting provider's proxy, trust its X-Forwarded-For so each visitor's own address
+// is used for the wrong-password lockout (otherwise everyone would share one address).
+app.set('trust proxy', HOSTED_URL || process.env.TRUST_PROXY ? 1 : 'loopback');
 
 app.post('/api/login', async (req, res) => {
   const b = req.body || {};
@@ -266,20 +269,40 @@ io.on('connection', (socket) => {
 });
 
 let tunnel = null;
-function shutdown() {
-  store.flush();
+async function shutdown() {
   if (tunnel) tunnel.stop();
+  try {
+    await store.close(); // finish saving (important on hosts that stop the app when idle)
+  } catch (e) {
+    console.error('Could not save before stopping:', e.message);
+  }
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-server.listen(PORT, '0.0.0.0', () => {
+store.ready.then(() => {
+  store.list().forEach(migrate); // upgrade tournaments saved by older versions
+  server.listen(PORT, '0.0.0.0', started);
+}).catch((e) => {
+  console.error('Could not connect to the database. Check MONGODB_URI.', e.message);
+  process.exit(1);
+});
+
+function started() {
   console.log(`PNC RoboArena running on http://localhost:${PORT}`);
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const a of list || []) if (a.family === 'IPv4' && !a.internal) console.log(`  On your phone (same Wi-Fi): http://${a.address}:${PORT}`);
+  console.log(`  Saving data in: ${store.kind === 'database' ? 'MongoDB database' : DATA_FILE}`);
+  if (HOSTED_URL) {
+    console.log(`  Online at ${HOSTED_URL}`);
+    if (store.kind !== 'database') console.log('  WARNING: no MONGODB_URI set. On free hosting, tournaments are lost when the app restarts or sleeps.');
+  }
+  if (!HOSTED_URL) {
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const a of list || []) if (a.family === 'IPv4' && !a.internal) console.log(`  On your phone (same Wi-Fi): http://${a.address}:${PORT}`);
+    }
   }
   console.log(`  Organiser: sign in as ${auth.id}. Court scorers: PIN 1111 for Court 1, 2222 for Court 2, ...`);
+  if (HOSTED_URL) return;
   if (!ONLINE) return console.log('  Offline mode: only devices on the same Wi-Fi can connect.');
   console.log('  Creating online link for guests on any network...');
   startTunnel(PORT, (url) => {
@@ -293,4 +316,4 @@ server.listen(PORT, '0.0.0.0', () => {
     publicUrl = null;
     io.emit('info', { public: null });
   }).then((t) => (tunnel = t)).catch((e) => console.log('  Could not create online link:', e.message, '- Wi-Fi only for now.'));
-});
+}
