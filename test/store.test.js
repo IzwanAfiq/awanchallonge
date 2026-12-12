@@ -2,51 +2,84 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const Store = require('../lib/store');
+const { fromFirestore, parseServiceAccount } = require('../lib/firestore');
 
-// Minimal in-memory stand-in for a MongoDB client (only the calls the store uses).
-function fakeMongo() {
-  const dbs = new Map();
+// Minimal in-memory stand-in for Firestore (only the calls the backend uses).
+function fakeFirestore() {
+  const cols = new Map();
   const log = [];
-  const coll = (name) => {
-    if (!dbs.has(name)) dbs.set(name, new Map());
-    const docs = dbs.get(name);
-    return {
-      find: () => ({ toArray: async () => [...docs.values()].map((d) => ({ ...d })) }),
-      findOne: async (q) => (docs.has(q._id) ? { ...docs.get(q._id) } : null),
-      replaceOne: async (q, doc) => { log.push(['replace', name, q._id]); docs.set(q._id, { ...doc }); },
-      bulkWrite: async (ops) => { for (const o of ops) { const r = o.replaceOne; log.push(['replace', name, r.filter._id]); docs.set(r.filter._id, { ...r.replacement }); } },
-      deleteMany: async (q) => { for (const id of q._id.$in) { log.push(['delete', name, id]); docs.delete(id); } },
-    };
+  const col = (name) => {
+    if (!cols.has(name)) cols.set(name, new Map());
+    return cols.get(name);
   };
-  return { log, client: { db: () => ({ collection: coll }), close: async () => {} } };
+  const ref = (name, id) => ({ name, id, get: async () => ({ exists: col(name).has(id), data: () => ({ ...col(name).get(id) }) }) });
+  const db = {
+    collection: (name) => ({
+      get: async () => ({ docs: [...col(name)].map(([id, v]) => ({ id, data: () => ({ ...v }) })) }),
+      doc: (id) => ref(name, id),
+    }),
+    batch: () => {
+      const ops = [];
+      return {
+        set: (r, data) => ops.push(() => { log.push(['set', r.name, r.id]); col(r.name).set(r.id, { ...data }); }),
+        delete: (r) => ops.push(() => { log.push(['delete', r.name, r.id]); col(r.name).delete(r.id); }),
+        commit: async () => ops.forEach((op) => op()),
+      };
+    },
+  };
+  return { db, log };
 }
 
-test('database store: saves, only rewrites what changed, deletes, and reloads', async () => {
-  const m = fakeMongo();
-  const s = new Store('/nonexistent', { mongoClient: m.client });
+test('Firestore store: saves, only rewrites what changed, deletes, and reloads', async () => {
+  const f = fakeFirestore();
+  const s = new Store('/nonexistent', { backend: fromFirestore(f.db) });
   await s.ready;
-  assert.strictEqual(s.kind, 'database');
+  assert.strictEqual(s.kind, 'Firebase Firestore');
   s.put({ id: 't1', name: 'Cup', createdAt: 1, matches: [] });
   s.put({ id: 't2', name: 'League', createdAt: 2, matches: [] });
   s.data.sessions.abc = { role: 'admin', exp: 9e15 };
   await s.flush();
-  assert.deepStrictEqual(m.log.filter((x) => x[1] === 'tournaments').map((x) => x[2]).sort(), ['t1', 't2']);
+  assert.deepStrictEqual(f.log.filter((x) => x[1] === 'tournaments').map((x) => x[2]).sort(), ['t1', 't2']);
+  assert.ok(f.log.some((x) => x[1] === 'meta' && x[2] === 'sessions'));
 
-  m.log.length = 0;
+  f.log.length = 0;
   s.get('t1').name = 'Cup 2026';
   await s.flush();
-  assert.deepStrictEqual(m.log, [['replace', 'tournaments', 't1']], 'only the changed tournament is written');
+  assert.deepStrictEqual(f.log, [['set', 'tournaments', 't1']], 'only the changed tournament is written');
 
-  m.log.length = 0;
+  f.log.length = 0;
+  await s.flush();
+  assert.deepStrictEqual(f.log, [], 'nothing changed, nothing written');
+
   s.remove('t2');
   await s.flush();
-  assert.deepStrictEqual(m.log, [['delete', 'tournaments', 't2']]);
+  assert.deepStrictEqual(f.log, [['delete', 'tournaments', 't2']]);
 
   // A fresh start (e.g. after the free host slept) reads everything back.
-  const s2 = new Store('/nonexistent', { mongoClient: m.client });
+  const s2 = new Store('/nonexistent', { backend: fromFirestore(f.db) });
   await s2.ready;
   assert.deepStrictEqual(s2.list().map((t) => t.name), ['Cup 2026']);
   assert.ok(s2.data.sessions.abc, 'sign-ins survive a restart');
+});
+
+test('Firestore store: big saves are split into batches of at most 450', async () => {
+  const f = fakeFirestore();
+  let commits = 0;
+  const realBatch = f.db.batch;
+  f.db.batch = () => { const b = realBatch(); const c = b.commit; b.commit = async () => { commits++; return c(); }; return b; };
+  const s = new Store('/nonexistent', { backend: fromFirestore(f.db) });
+  await s.ready;
+  for (let i = 0; i < 1000; i++) s.data.tournaments['t' + i] = { id: 't' + i, createdAt: i };
+  await s.flush();
+  assert.strictEqual(commits, 3);
+});
+
+test('Firebase key: accepts the JSON file or base64 of it, rejects junk', () => {
+  const key = { project_id: 'pnc', client_email: 'a@pnc.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nX\n-----END PRIVATE KEY-----\n' };
+  assert.strictEqual(parseServiceAccount(JSON.stringify(key)).project_id, 'pnc');
+  assert.strictEqual(parseServiceAccount(Buffer.from(JSON.stringify(key)).toString('base64')).project_id, 'pnc');
+  assert.throws(() => parseServiceAccount('hello'), /not valid JSON/);
+  assert.throws(() => parseServiceAccount('{"project_id":"x"}'), /missing/);
 });
 
 test('file store still works when no database is set', async () => {

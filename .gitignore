@@ -3,3 +3,7 @@ data/*.json
 data/*.tmp
 .env
 sounds-preview/
+# Firebase service-account keys must never be committed
+*firebase-adminsdk*.json
+serviceAccount*.json
+service-account*.json

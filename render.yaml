@@ -1,6 +1,7 @@
 # Render Blueprint: free online hosting for PNC RoboArena.
-# In Render: New -> Blueprint -> pick this GitHub repo. Paste your MongoDB Atlas
-# connection string when asked for MONGODB_URI (tournaments are saved there).
+# In Render: New -> Blueprint -> pick this GitHub repo. When asked for
+# FIREBASE_SERVICE_ACCOUNT, paste the whole contents of your Firebase service-account
+# key file (tournaments are saved in Firebase Firestore).
 services:
   - type: web
     name: pnc-roboarena
@@ -12,5 +13,5 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: MONGODB_URI
+      - key: FIREBASE_SERVICE_ACCOUNT
         sync: false

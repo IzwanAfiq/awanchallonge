@@ -20,7 +20,17 @@ const ONLINE = !HOSTED_URL && !process.argv.includes('--offline') && !process.en
 let publicUrl = HOSTED_URL;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'db.json');
 
-const store = new Store(DATA_FILE, { mongoUri: process.env.MONGODB_URI || null });
+// Online: save to Firebase Firestore when a service-account key is provided.
+let backend = null;
+if (process.env.FIREBASE_SERVICE_ACCOUNT) {
+  try {
+    backend = require('./lib/firestore').firestoreBackend(process.env.FIREBASE_SERVICE_ACCOUNT);
+  } catch (e) {
+    console.error('Firebase setup problem:', e.message);
+    process.exit(1);
+  }
+}
+const store = new Store(DATA_FILE, { backend });
 const auth = new Auth(store);
 const app = express();
 const server = http.createServer(app);
@@ -285,16 +295,16 @@ store.ready.then(() => {
   store.list().forEach(migrate); // upgrade tournaments saved by older versions
   server.listen(PORT, '0.0.0.0', started);
 }).catch((e) => {
-  console.error('Could not connect to the database. Check MONGODB_URI.', e.message);
+  console.error('Could not load data from Firebase. Check FIREBASE_SERVICE_ACCOUNT and that Firestore is created.', e.message);
   process.exit(1);
 });
 
 function started() {
   console.log(`PNC RoboArena running on http://localhost:${PORT}`);
-  console.log(`  Saving data in: ${store.kind === 'database' ? 'MongoDB database' : DATA_FILE}`);
+  console.log(`  Saving data in: ${store.kind === 'file' ? DATA_FILE : store.kind}`);
   if (HOSTED_URL) {
     console.log(`  Online at ${HOSTED_URL}`);
-    if (store.kind !== 'database') console.log('  WARNING: no MONGODB_URI set. On free hosting, tournaments are lost when the app restarts or sleeps.');
+    if (store.kind === 'file') console.log('  WARNING: no FIREBASE_SERVICE_ACCOUNT set. On free hosting, tournaments are lost when the app restarts or sleeps.');
   }
   if (!HOSTED_URL) {
     for (const list of Object.values(os.networkInterfaces())) {

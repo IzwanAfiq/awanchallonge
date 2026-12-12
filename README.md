@@ -20,7 +20,7 @@ A lightweight tournament bracket system, inspired by [evroon/bracket](https://gi
 
 ## Run it
 
-Requires Node.js 18+.
+Requires Node.js 22+.
 
 ```bash
 npm install
@@ -87,18 +87,22 @@ For scoring over mobile data instead of Wi-Fi, deploy the app to any Node host (
 
 ## Put it online for free (no laptop needed)
 
-Uses two free services: **Render** (runs the app) and **MongoDB Atlas** (saves tournaments).
+Uses two free services: **Render** (runs the app) and **Firebase Firestore** (saves tournaments).
 Render's free plan wipes local files when the app sleeps, so the database is required there.
 
-1. **MongoDB Atlas:** create a free account, create a free **M0** cluster, add a database user
-   (username + password), and under *Network Access* allow `0.0.0.0/0` (Render's address changes).
-   Copy the connection string (`mongodb+srv://...`) and put your database password into it.
-2. **Render:** sign in with GitHub, choose **New → Blueprint**, pick this repository. Render reads
-   `render.yaml`; paste the Atlas connection string as `MONGODB_URI` and create.
+1. **Firebase** (console.firebase.google.com): *Add project* (the free Spark plan is the default).
+   - *Build → Firestore Database → Create database*: Standard edition, location
+     `asia-southeast1 (Singapore)`, **production mode** (browsers get no direct access; only the app's server can read and write).
+   - *Project settings (gear) → Service accounts → Generate new private key*. A `.json` file downloads.
+     **Keep it secret and never upload it to GitHub.**
+2. **Render** (render.com): sign in with GitHub, choose **New → Blueprint**, pick this repository.
+   Render reads `render.yaml`. Open the downloaded key file in Notepad, copy **everything**, and paste
+   it as `FIREBASE_SERVICE_ACCOUNT`. Create.
 3. Open the `https://...onrender.com` address Render gives you. The QR code uses it automatically.
 
 Free plan notes: the app sleeps after 15 minutes with no visitors and takes about a minute to wake,
 so open it a few minutes before the event. While any page (TV, scorer phone) is open it stays awake.
+Firestore's free quota (20,000 saves and 50,000 reads a day) is far more than an event needs.
 Every push to `main` on GitHub redeploys it automatically.
 
 ## Settings (environment variables)
@@ -109,7 +113,7 @@ Every push to `main` on GitHub redeploys it automatically.
 | `ADMIN_PASSWORD` | (none)     | Password for `ADMIN_ID`                    |
 | `PORT`      | `3000`          | HTTP port                                  |
 | `DATA_FILE` | `data/db.json`  | Where tournaments are saved (laptop)       |
-| `MONGODB_URI` | (none)        | Save tournaments in MongoDB instead (needed for free online hosting) |
+| `FIREBASE_SERVICE_ACCOUNT` | (none) | Firebase key file contents: save tournaments in Firestore (needed for free online hosting) |
 | `PUBLIC_URL` | (none)         | The app's public web address, if hosted somewhere other than Render |
 
 ## Pages
