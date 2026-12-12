@@ -47,6 +47,7 @@
       <a href="/" title="All tournaments">${T.icon('home')}<span class="lbl">All tournaments</span></a>
       <a href="/t/${id}" title="Live display">${T.icon('tv')}<span class="lbl">Live display</span></a>
       <a href="/t/${id}/score" title="Scores">${T.icon('edit')}<span class="lbl">Edit scores</span></a>
+      <a href="/t/${id}/print" title="Print schedule">${T.icon('list')}<span class="lbl">Print schedule</span></a>
       <a href="/t/${id}/manage" class="active" title="Manage">${T.icon('users')}<span class="lbl">Manage</span></a>`;
 
     T.socket.on('connect', () => T.socket.emit('join', id));

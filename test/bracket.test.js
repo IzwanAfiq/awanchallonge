@@ -282,3 +282,14 @@ test('no tie-break marks before any game is played', () => {
   const t = createTournament({ name: 'x', format: 'group_ko', teamNames: names(8), durationSec: 60, groups: 2, advance: 2 });
   assert.ok(groupStandings(t).every((g) => g.rows.every((r) => r.tb === null)));
 });
+
+test('groups: teams from the same group do not meet in their first knockout game', () => {
+  for (const [groups, advance] of [[2, 2], [3, 2], [4, 2], [3, 3], [5, 2], [6, 2], [4, 3], [8, 2]]) {
+    const t = createTournament({ name: 'x', format: 'group_ko', teamNames: names(groups * 4), durationSec: 60, groups, advance });
+    const first = t.matches.filter((m) => m.stage === 'ko' && m.srcA && m.srcB && m.srcA.group !== undefined && m.srcB.group !== undefined);
+    for (const m of first) assert.notStrictEqual(m.srcA.group, m.srcB.group, `${groups} groups x ${advance}: ${JSON.stringify([m.srcA, m.srcB])}`);
+    // Group winners still get the byes / easiest paths: every group winner is placed.
+    const winners = t.matches.filter((m) => m.stage === 'ko').flatMap((m) => [m.srcA, m.srcB]).filter((s) => s && s.rank === 1);
+    assert.strictEqual(winners.length, groups);
+  }
+});

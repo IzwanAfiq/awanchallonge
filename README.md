@@ -101,6 +101,7 @@ For scoring over mobile data instead of Wi-Fi, deploy the app to any Node host (
 | `/`              | List, create, delete tournaments        |
 | `/t/<id>`        | Big-screen bracket / standings + timers |
 | `/t/<id>/score`  | Phone scoring                           |
+| `/t/<id>/print`  | Printable schedule: all courts, or one page per court, with optional blank score boxes |
 | `/t/<id>/manage` | Organiser: participants, positions, groups, settings, court PINs |
 
 ## Development

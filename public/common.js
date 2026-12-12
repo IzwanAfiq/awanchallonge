@@ -378,10 +378,11 @@
   const byTime = (a, b) => (a.time || '').localeCompare(b.time || '') || a.round - b.round || a.index - b.index;
 
   function renderSchedule(t) {
-    return `<div class="sched-grid">${courts(t).map((c, ci) => {
+    const printBar = `<div class="print-bar"><a class="btn" href="/t/${t.id}/print">🖨 Print schedule</a><a class="btn" href="/t/${t.id}/print?layout=court">🖨 Print by court (one page each)</a></div>`;
+    return printBar + `<div class="sched-grid">${courts(t).map((c, ci) => {
       const ms = t.matches.filter((m) => m.status !== 'bye' && courtLabel(m) === c).sort(byTime);
       return `<section class="glass sched-court c${ci % 2}">
-        <h3>${icon('court')}${esc(c)}</h3>
+        <h3>${icon('court')}${esc(c)}<a class="court-print" href="/t/${t.id}/print?court=${encodeURIComponent(c)}" title="Print ${esc(c)} schedule">🖨 Print</a></h3>
         ${ms.map((m) => `<div class="sched-row ${m.status}">
           <span class="time">${icon('clock')}${m.time ? esc(m.time) : '--:--'}</span>
           <span class="vs-line">

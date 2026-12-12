@@ -72,6 +72,7 @@ const page = (f) => (req, res) => res.sendFile(path.join(__dirname, 'public', f)
 app.get('/t/:id', page('display.html'));
 app.get('/t/:id/score', page('score.html'));
 app.get('/t/:id/manage', page('manage.html'));
+app.get('/t/:id/print', page('print.html'));
 
 app.get('/api/tournaments', (req, res) => res.json(store.list().map(summary)));
 
