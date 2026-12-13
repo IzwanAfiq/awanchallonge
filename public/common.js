@@ -11,6 +11,41 @@
     });
   }
   socket.on('connect', syncClock);
+
+  // Live updates. The server sends the full data once ('state'), then small 'patch' messages
+  // with only the games that changed. Patches are merged here and the page's own 'state'
+  // handlers are called with the merged data, so pages don't need to know about patches.
+  // If a patch is missed (version gap), ask for the full data again.
+  let live = null;
+  let rerender = null;
+  socket.on('state', (s) => { live = s; s.changed = null; });
+  socket.on('patch', (p) => {
+    if (!live || !live.tournament || live.tournament.id !== p.tid) return;
+    if (p.v !== live.v + 1) { socket.emit('join', p.tid); return; }
+    live.v = p.v;
+    live.serverNow = p.serverNow;
+    const byId = new Map(live.tournament.matches.map((m, i) => [m.id, i]));
+    const changed = (live.changed && rerender) ? live.changed : { ids: new Set(), status: false };
+    for (const m of p.matches) {
+      const i = byId.get(m.id);
+      if (i === undefined) { socket.emit('join', p.tid); return; }
+      const old = live.tournament.matches[i];
+      if (old.status !== m.status || old.teamA !== m.teamA || old.teamB !== m.teamB) changed.status = true;
+      changed.ids.add(m.id);
+      live.tournament.matches[i] = m;
+    }
+    if ('standings' in p || 'groups' in p || 'placings' in p) changed.tables = true;
+    live.changed = changed;
+    for (const k of ['standings', 'groups', 'placings', 'started']) if (k in p) live[k] = p[k];
+    // Several quick taps re-draw the page once (big tournaments have hundreds of games).
+    if (rerender) return;
+    rerender = requestAnimationFrame(() => {
+      rerender = null;
+      socket.listeners('state').forEach((fn) => { if (fn !== keep) fn(live); });
+      live.changed = null;
+    });
+  });
+  const keep = socket.listeners('state')[0];
   setInterval(syncClock, 60000);
   const now = () => Date.now() + offset;
 
@@ -214,7 +249,7 @@
     else if (m.status === 'pending' && m.teamA && m.teamB) meta.push(`<span class="muted">${m.time && !showChip ? icon('clock') + esc(m.time) : 'Time limit'}</span>` + timerHtml(m, 'idle'));
     else if (m.status === 'done') meta.push('<span class="badge done">FINAL</span>');
     const tag = link ? 'a' : 'div';
-    return `<${tag}${link ? ` href="${link}"` : ''} class="mcard ${m.status} ${stageClass(t, m)}" data-id="${m.id}">
+    return `<${tag}${link ? ` href="${link}"` : ''} class="mcard ${m.status} ${stageClass(t, m)}" data-id="${m.id}" data-kind="card" data-stage="${showStage ? 1 : 0}" data-chip="${showChip ? 1 : 0}">
       ${showStage ? `<div class="stage-band">${esc(matchLabel(t, m))}</div>` : ''}
       ${showChip ? chip(m) : ''}
       ${teamLine(t, m, 'A')}${teamLine(t, m, 'B')}
@@ -377,13 +412,8 @@
   const ready = (m) => m.teamA && m.teamB;
   const byTime = (a, b) => (a.time || '').localeCompare(b.time || '') || a.round - b.round || a.index - b.index;
 
-  function renderSchedule(t) {
-    const printBar = `<div class="print-bar"><a class="btn" href="/t/${t.id}/print">🖨 Print schedule</a><a class="btn" href="/t/${t.id}/print?layout=court">🖨 Print by court (one page each)</a></div>`;
-    return printBar + `<div class="sched-grid">${courts(t).map((c, ci) => {
-      const ms = t.matches.filter((m) => m.status !== 'bye' && courtLabel(m) === c).sort(byTime);
-      return `<section class="glass sched-court c${ci % 2}">
-        <h3>${icon('court')}${esc(c)}<a class="court-print" href="/t/${t.id}/print?court=${encodeURIComponent(c)}" title="Print ${esc(c)} schedule">🖨 Print</a></h3>
-        ${ms.map((m) => `<div class="sched-row ${m.status}">
+  function schedRow(t, m) {
+    return `<div class="sched-row ${m.status}" data-id="${m.id}" data-kind="sched">
           <span class="time">${icon('clock')}${m.time ? esc(m.time) : '--:--'}</span>
           <span class="vs-line">
             <span class="ta">${teamShield(t, m.teamA)}<span>${esc(teamName(t, m.teamA) || 'TBD')}</span></span>
@@ -391,7 +421,33 @@
             <span class="tb"><span>${esc(teamName(t, m.teamB) || 'TBD')}</span>${teamShield(t, m.teamB)}</span>
           </span>
           <span class="tag hide-sm ${stageClass(t, m)}">${esc(matchLabel(t, m))}</span>
-        </div>`).join('')}
+        </div>`;
+  }
+
+  // Redraw only the given games inside an already drawn view (fast path for big tournaments).
+  // Returns false if something could not be patched, so the caller should redraw everything.
+  function patchMatches(container, t, ids) {
+    const byId = new Map(t.matches.map((m) => [m.id, m]));
+    for (const id of ids) {
+      const m = byId.get(id);
+      if (!m) return false;
+      for (const el of container.querySelectorAll(`[data-id="${id}"][data-kind]`)) {
+        const html = el.dataset.kind === 'sched'
+          ? schedRow(t, m)
+          : matchCard(t, m, { showStage: el.dataset.stage === '1', showChip: el.dataset.chip !== '0', link: el.getAttribute('href') || undefined });
+        el.outerHTML = html;
+      }
+    }
+    return true;
+  }
+
+  function renderSchedule(t) {
+    const printBar = `<div class="print-bar"><a class="btn" href="/t/${t.id}/print">🖨 Print schedule</a><a class="btn" href="/t/${t.id}/print?layout=court">🖨 Print by court (one page each)</a></div>`;
+    return printBar + `<div class="sched-grid">${courts(t).map((c, ci) => {
+      const ms = t.matches.filter((m) => m.status !== 'bye' && courtLabel(m) === c).sort(byTime);
+      return `<section class="glass sched-court c${ci % 2}">
+        <h3>${icon('court')}${esc(c)}<a class="court-print" href="/t/${t.id}/print?court=${encodeURIComponent(c)}" title="Print ${esc(c)} schedule">🖨 Print</a></h3>
+        ${ms.map((m) => schedRow(t, m)).join('')}
       </section>`;
     }).join('')}</div>`;
   }
@@ -573,7 +629,7 @@
 
   window.T = {
     socket, now, esc, remaining, fmtClock, fmtDuration, icon, shield, teamShield, teamName, teamColor, roundName, matchLabel, srcLabel, groupName, ordinal, timerHtml,
-    matchCard, stageClass, stageTag, renderBracket, renderGroups, renderStandings, renderRounds, renderSchedule, renderCourtBoard, renderResults, courts,
+    matchCard, stageClass, stageTag, renderBracket, renderGroups, renderStandings, renderRounds, renderSchedule, renderCourtBoard, patchMatches, renderResults, courts,
     getToken, me, isSignedIn, courtNumber, signIn, signOut, api, action, toast,
     setCurrent: (t) => (current = t),
   };

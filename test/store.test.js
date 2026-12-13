@@ -94,3 +94,20 @@ test('file store still works when no database is set', async () => {
   assert.strictEqual(s2.get('x').name, 'Local');
   require('fs').unlinkSync(file);
 });
+
+test('constant taps never postpone saving by more than about two seconds', async () => {
+  const f = fakeFirestore();
+  const s = new Store('/nonexistent', { backend: fromFirestore(f.db) });
+  await s.ready;
+  s.put({ id: 't1', name: 'Busy', createdAt: 1, n: 0 });
+  const start = Date.now();
+  // A tap every 100 ms for 2.5 seconds.
+  while (Date.now() - start < 2500) {
+    s.get('t1').n++;
+    s.save();
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await s.saving;
+  const writes = f.log.filter((x) => x[1] === 'tournaments').length;
+  assert.ok(writes >= 1 && writes <= 3, `expected 1-3 grouped saves in 2.5 s, got ${writes}`);
+});

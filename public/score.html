@@ -126,23 +126,29 @@
       </details>`;
     }
 
+    const showAll = new Set();
     function renderList() {
       const playable = (m) => m.teamA && m.teamB;
       const sortT = (a, b) => (a.time || '').localeCompare(b.time || '') || a.round - b.round || (a.court || '').localeCompare(b.court || '', undefined, { numeric: true });
       // A court scorer sees their own court's matches first.
       const mineFirst = (list) => (isScorer() ? [...list.filter(canEdit), ...list.filter((m) => !canEdit(m))] : list);
+      // Big tournaments: show the first few of each list (keeps phones fast); "Show all" expands.
       const groups = [
-        ['play', 'Live', mineFirst(t.matches.filter((m) => m.status === 'live').sort(sortT))],
-        ['clock', 'Up next', mineFirst(t.matches.filter((m) => m.status === 'pending' && playable(m)).sort(sortT))],
-        ['users', 'Waiting for teams', t.matches.filter((m) => m.status === 'pending' && !playable(m))],
-        ['check', 'Finished', t.matches.filter((m) => m.status === 'done').reverse()],
+        ['play', 'Live', mineFirst(t.matches.filter((m) => m.status === 'live').sort(sortT)), 0, 'live'],
+        ['clock', 'Up next', mineFirst(t.matches.filter((m) => m.status === 'pending' && playable(m)).sort(sortT)), 20, 'next'],
+        ['users', 'Waiting for teams', t.matches.filter((m) => m.status === 'pending' && !playable(m)), 10, 'wait'],
+        ['check', 'Finished', t.matches.filter((m) => m.status === 'done').reverse(), 10, 'done'],
       ];
       const openPanel = document.getElementById('pinPanel')?.open;
       view.innerHTML = roleBanner() + pinPanel() +
-        groups.filter(([, , ms]) => ms.length).map(([ic, title, ms]) => `
-          <div class="list-group"><h2>${T.icon(ic)} ${title} (${ms.length})</h2>
+        groups.filter(([, , ms]) => ms.length).map(([ic, title, all, limit, key]) => {
+          const ms = limit && !showAll.has(key) ? all.slice(0, limit) : all;
+          return `<div class="list-group"><h2>${T.icon(ic)} ${title} (${all.length})</h2>
             ${ms.map((m) => `${isScorer() && canEdit(m) ? '<div style="margin:0 0 3px 4px"><span class="mine-tag">YOUR COURT</span></div>' : ''}${T.matchCard(t, m, { link: playable(m) ? '#m=' + m.id : undefined, showStage: true })}`).join('')}
-          </div>`).join('');
+            ${ms.length < all.length ? `<button class="btn ghost show-all" data-show="${key}">Show all ${all.length}</button>` : ''}
+          </div>`;
+        }).join('');
+      view.querySelectorAll('[data-show]').forEach((b) => (b.onclick = () => { showAll.add(b.dataset.show); render(); }));
       if (openPanel && document.getElementById('pinPanel')) document.getElementById('pinPanel').open = true;
       const s = document.getElementById('signin');
       if (s) s.onclick = doSignIn;

@@ -529,3 +529,4 @@ dialog::backdrop { background: rgba(5, 3, 20, 0.75); backdrop-filter: blur(3px);
 .print-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .court-print { margin-left: auto; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.15); color: #fff; border: 1px solid rgba(255, 255, 255, 0.35); }
 .court-print:hover { background: rgba(255, 255, 255, 0.28); }
+.show-all { width: 100%; margin: 2px 0 8px; }

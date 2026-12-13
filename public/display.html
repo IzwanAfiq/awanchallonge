@@ -85,6 +85,13 @@
       if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
       document.getElementById('tabs').innerHTML = tabs.map(([k, ic, label]) => `<button class="tab ${k === tab ? 'active' : ''}" data-tab="${k}">${T.icon(ic)}${label}</button>`).join('');
       const v = document.getElementById('view');
+      // Big tournaments: a score tap only redraws that game, not hundreds of cards.
+      // Starts, finishes and table changes redraw the whole tab.
+      const ch = state.changed;
+      if (ch && !ch.status && v.dataset.drawn === tab && ['matches', 'schedule', 'bracket'].includes(tab) || (ch && !ch.status && !ch.tables && v.dataset.drawn === tab && tab === 'groups')) {
+        if (T.patchMatches(v, t, ch.ids)) return;
+      }
+      v.dataset.drawn = tab;
       if (tab === 'bracket') v.innerHTML = T.renderBracket(t);
       else if (tab === 'groups') v.innerHTML = T.renderGroups(t, state.groups);
       else if (tab === 'standings') v.innerHTML = T.renderStandings(t, state.standings);

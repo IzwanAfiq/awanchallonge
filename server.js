@@ -34,7 +34,11 @@ const store = new Store(DATA_FILE, { backend });
 const auth = new Auth(store);
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+// Live updates are compressed (permessage-deflate): free hosting counts every byte sent.
+// Only messages over 1 KB are compressed (full data and end-of-game updates with tables):
+// tiny score-tap updates are cheaper to send as they are, which keeps the small free server
+// fast with hundreds of viewers.
+const io = new Server(server, { perMessageDeflate: { threshold: 1024 } });
 
 const bearer = (req) => (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
 const authed = (req) => auth.isAdmin(bearer(req));
@@ -45,8 +49,25 @@ function publicView(t) {
   return rest;
 }
 
+// What each viewer last received, per tournament, so updates only carry what changed.
+// v is a version number: a viewer that misses one asks for the full data again.
+const sent = new Map(); // tournamentId -> { v, rest, matches: Map(id -> json), extras: {key: json}, summary }
+
+function remember(t) {
+  const { matches, ...rest } = publicView(t);
+  const c = sent.get(t.id) || { v: 0 };
+  c.v++;
+  c.rest = JSON.stringify(rest);
+  c.matches = new Map(matches.map((m) => [m.id, JSON.stringify(m)]));
+  c.extras = {};
+  sent.set(t.id, c);
+  return c;
+}
+
 function payload(t) {
+  const c = sent.get(t.id) || remember(t);
   return {
+    v: c.v,
     tournament: publicView(t),
     standings: standings(t),
     groups: groupStandings(t),
@@ -56,9 +77,42 @@ function payload(t) {
   };
 }
 
-function broadcast(t) {
-  io.to(t.id).emit('state', payload(t));
-  io.emit('list-changed');
+function broadcast(t, { full = false } = {}) {
+  const c = sent.get(t.id);
+  const { matches, ...rest } = publicView(t);
+  const sameShape = c && c.rest === JSON.stringify(rest) && c.matches.size === matches.length && matches.every((m) => c.matches.has(m.id));
+  if (full || !sameShape) {
+    // Settings or teams changed (or first time): send everything.
+    remember(t);
+    io.to(t.id).emit('state', payload(t));
+  } else {
+    // Usual case (a score, the clock, a result): send only the games that changed,
+    // plus the small tables if they changed.
+    c.v++;
+    const patch = { tid: t.id, v: c.v, matches: [], serverNow: Date.now() };
+    for (const m of matches) {
+      const json = JSON.stringify(m);
+      if (c.matches.get(m.id) !== json) {
+        patch.matches.push(m);
+        c.matches.set(m.id, json);
+      }
+    }
+    const extras = { standings: standings(t), groups: groupStandings(t), placings: placings(t), started: isStarted(t) };
+    for (const [k, val] of Object.entries(extras)) {
+      const json = JSON.stringify(val);
+      if (c.extras[k] !== json) {
+        patch[k] = val;
+        c.extras[k] = json;
+      }
+    }
+    io.to(t.id).emit('patch', patch);
+  }
+  // Only tell the home pages when a tournament's summary actually changed.
+  const sum = JSON.stringify(summary(t));
+  if (!c || c.summary !== sum) {
+    io.emit('list-changed');
+    sent.get(t.id).summary = sum;
+  }
 }
 
 function summary(t) {
@@ -76,6 +130,7 @@ function summary(t) {
   };
 }
 
+app.use(require('compression')()); // gzip pages, scripts and data for first visits
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
@@ -217,6 +272,7 @@ app.delete('/api/tournaments/:id', (req, res) => {
   if (!authed(req)) return res.status(401).json({ error: 'Please sign in' });
   if (!store.get(req.params.id)) return res.status(404).json({ error: 'Not found' });
   store.remove(req.params.id);
+  sent.delete(req.params.id);
   auth.revokeCourt(req.params.id);
   io.to(req.params.id).emit('deleted');
   io.emit('list-changed');

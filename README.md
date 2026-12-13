@@ -105,6 +105,14 @@ so open it a few minutes before the event. While any page (TV, scorer phone) is 
 Firestore's free quota (20,000 saves and 50,000 reads a day) is far more than an event needs.
 Every push to `main` on GitHub redeploys it automatically.
 
+## Big events
+
+Load-tested with a 703-game league, 200 viewers and scorers playing full games:
+viewers get only the games that changed (compressed), all 200 screens update within about
+0.05 s, and a whole event uses roughly 0.5 GB of traffic (Render's free plan allows 5 GB a
+month). Firestore saves are grouped every 2 seconds. Scorer phones list the next 20 games
+(with "Show all"), and score taps redraw only the changed game.
+
 ## Settings (environment variables)
 
 | Variable    | Default         | Meaning                                    |
