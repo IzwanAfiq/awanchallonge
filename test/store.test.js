@@ -111,3 +111,16 @@ test('constant taps never postpone saving by more than about two seconds', async
   const writes = f.log.filter((x) => x[1] === 'tournaments').length;
   assert.ok(writes >= 1 && writes <= 3, `expected 1-3 grouped saves in 2.5 s, got ${writes}`);
 });
+
+test('added admins survive a restart (Firestore)', async () => {
+  const f = fakeFirestore();
+  const s = new Store('/nonexistent', { backend: fromFirestore(f.db) });
+  await s.ready;
+  s.data.admins.push({ id: 'HELPER', salt: 'x', hash: 'y' });
+  s.save();
+  await s.flush();
+  assert.ok(f.log.some((x) => x[1] === 'meta' && x[2] === 'admins'));
+  const s2 = new Store('/nonexistent', { backend: fromFirestore(f.db) });
+  await s2.ready;
+  assert.deepStrictEqual(s2.data.admins.map((a) => a.id), ['HELPER']);
+});

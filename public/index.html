@@ -39,6 +39,7 @@
   <script>
     const FORMAT = { single_elim: 'Knockout', round_robin: 'Round robin', group_ko: 'Groups + knockout', double_elim: 'Double elimination' };
     let signedIn = false;
+    let owner = false; // IZWAN or PNCADMIN: can manage admins
     let list = [];
 
     document.getElementById('headIco').innerHTML = T.icon('trophy');
@@ -49,12 +50,13 @@
         <a href="/" class="active">${T.icon('home')}<span class="lbl">Dashboard</span></a>
         ${signedIn
           ? `<a href="#create">${T.icon('plus')}<span class="lbl">New tournament</span></a>
+             ${owner ? `<a href="/admins" title="Manage admins">${T.icon('lock')}<span class="lbl">Admins</span></a>` : ''}
              <button id="outBtn" title="Sign out">${T.icon('logout')}<span class="lbl">Sign out</span></button>`
           : `<button id="inBtn" title="Organiser sign in">${T.icon('lock')}<span class="lbl">Organiser sign in</span></button>`}`;
       const inBtn = document.getElementById('inBtn');
-      if (inBtn) inBtn.onclick = async () => { signedIn = await T.signIn(); renderAll(); };
+      if (inBtn) inBtn.onclick = async () => { const r = await T.signIn(); signedIn = !!r; owner = !!(r && r.owner); renderAll(); };
       const outBtn = document.getElementById('outBtn');
-      if (outBtn) outBtn.onclick = async () => { await T.signOut(); signedIn = false; renderAll(); };
+      if (outBtn) outBtn.onclick = async () => { await T.signOut(); signedIn = false; owner = false; renderAll(); };
     }
 
     function renderStats() {
@@ -91,7 +93,7 @@
       const w = document.getElementById('createWrap');
       if (!signedIn) {
         w.innerHTML = `<div class="glass signin-card">${T.icon('lock')}<p>Sign in as organiser to create tournaments and edit scores.</p><button class="btn primary" id="inBtn2">Organiser sign in</button></div>`;
-        document.getElementById('inBtn2').onclick = async () => { signedIn = await T.signIn(); renderAll(); };
+        document.getElementById('inBtn2').onclick = async () => { const r = await T.signIn(); signedIn = !!r; owner = !!(r && r.owner); renderAll(); };
         return;
       }
       if (document.getElementById('create')) return; // keep what's being typed
@@ -167,7 +169,7 @@
 
     async function load() { list = await fetch('/api/tournaments').then((r) => r.json()); renderStats(); renderList(); }
     T.socket.on('list-changed', load);
-    T.isSignedIn().then((ok) => { signedIn = ok; renderAll(); load(); });
+    T.me().then((m) => { signedIn = m.role === 'admin'; owner = !!m.owner; renderAll(); load(); });
   </script>
 </body>
 </html>

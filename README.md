@@ -66,6 +66,14 @@ If there's no internet at the venue, the app still works over Wi-Fi as before. T
 
 On the live display, tap the yellow "Tap here to turn on the whistle sound" bar once, because browsers block sound until someone taps the page. Use the 🔊 button on the display or the scorer's phone to mute or unmute.
 
+## Admins
+
+`IZWAN` and `PNCADMIN` are **owner** accounts. When signed in as either, the home page shows an
+**Admins** link (`/admins`) where they can add organiser accounts (ID + password), give an admin a
+new password, or delete an admin (which signs them out immediately). Added admins can do everything
+an organiser can (tournaments, scores, settings) but cannot manage admins. Owner accounts cannot be
+deleted. Passwords are stored only as salted hashes, in the data file or Firebase.
+
 ## Court scorer PINs
 
 | Court | Default PIN |
@@ -131,6 +139,7 @@ month). Firestore saves are grouped every 2 seconds. Scorer phones list the next
 | `/`              | List, create, delete tournaments        |
 | `/t/<id>`        | Big-screen bracket / standings + timers |
 | `/t/<id>/score`  | Phone scoring                           |
+| `/admins`        | Owners: add, reset and delete admin accounts |
 | `/t/<id>/print`  | Printable schedule: all courts, or one page per court, with optional blank score boxes |
 | `/t/<id>/manage` | Organiser: participants, positions, groups, settings, court PINs |
 

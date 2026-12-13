@@ -139,6 +139,7 @@ app.get('/t/:id', page('display.html'));
 app.get('/t/:id/score', page('score.html'));
 app.get('/t/:id/manage', page('manage.html'));
 app.get('/t/:id/print', page('print.html'));
+app.get('/admins', page('admins.html'));
 
 app.get('/api/tournaments', (req, res) => res.json(store.list().map(summary)));
 
@@ -164,6 +165,43 @@ app.post('/api/logout', (req, res) => {
 app.get('/api/me', (req, res) => {
   const s = auth.session(bearer(req));
   res.json(s ? { ok: true, ...s } : { ok: false });
+});
+
+// Owners (IZWAN, PNCADMIN) manage the other organiser accounts.
+const owner = (req, res) => {
+  if (auth.isOwner(bearer(req))) return true;
+  res.status(auth.isAdmin(bearer(req)) ? 403 : 401).json({ error: auth.isAdmin(bearer(req)) ? 'Only IZWAN or PNCADMIN can manage admins' : 'Please sign in' });
+  return false;
+};
+app.get('/api/admins', (req, res) => {
+  if (owner(req, res)) res.json({ admins: auth.listAdmins() });
+});
+app.post('/api/admins', async (req, res) => {
+  if (!owner(req, res)) return;
+  try {
+    const id = await auth.addAdmin((req.body || {}).id, (req.body || {}).password, auth.session(bearer(req)).who || 'owner');
+    res.status(201).json({ ok: true, id, admins: auth.listAdmins() });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+app.put('/api/admins/:id/password', async (req, res) => {
+  if (!owner(req, res)) return;
+  try {
+    await auth.resetPassword(req.params.id, (req.body || {}).password);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+app.delete('/api/admins/:id', (req, res) => {
+  if (!owner(req, res)) return;
+  try {
+    auth.removeAdmin(req.params.id);
+    res.json({ ok: true, admins: auth.listAdmins() });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
 });
 
 app.post('/api/tournaments/:id/court-login', (req, res) => {

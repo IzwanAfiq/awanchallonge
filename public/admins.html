@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#120a36">
+  <title>Admins · PNC RoboArena</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;1,800&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="icon" type="image/png" href="/img/favicon.png">
+  <link rel="apple-touch-icon" href="/img/pnc-logo-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="/"><img class="brand-img" src="/img/pnc-logo-192.png" alt="PNC Robotics logo"><span><b>PNC RoboArena</b><small>Admins</small></span></a>
+      <nav class="nav" id="nav"></nav>
+    </aside>
+    <main class="main">
+      <div class="page-head">
+        <div class="head-ico" id="headIco"></div>
+        <div class="grow"><h1>Admins</h1><div class="sub">Who can sign in as organiser</div></div>
+      </div>
+      <div id="view"><div class="glass empty-state">Loading…</div></div>
+    </main>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/common.js"></script>
+  <script>
+    const view = document.getElementById('view');
+    let me = { ok: false };
+    let admins = [];
+    document.getElementById('headIco').innerHTML = T.icon('lock');
+    document.getElementById('nav').innerHTML = `
+      <a href="/" title="All tournaments">${T.icon('home')}<span class="lbl">All tournaments</span></a>
+      <a href="/admins" class="active" title="Admins">${T.icon('lock')}<span class="lbl">Admins</span></a>`;
+
+    async function load() {
+      me = await T.me();
+      if (!me.ok || me.role !== 'admin') {
+        view.innerHTML = `<div class="glass signin-card">${T.icon('lock')}<p>Sign in as IZWAN or PNCADMIN to manage admins.</p><button class="btn primary" id="si">Organiser sign in</button></div>`;
+        document.getElementById('si').onclick = async () => { if (await T.signIn()) load(); };
+        return;
+      }
+      if (!me.owner) {
+        view.innerHTML = `<div class="glass signin-card">${T.icon('lock')}<p>You are signed in as <b>${T.esc(me.who)}</b>. Only <b>IZWAN</b> or <b>PNCADMIN</b> can add or delete admins.</p><a class="btn" href="/">Back to tournaments</a></div>`;
+        return;
+      }
+      const r = await T.api('/api/admins');
+      if (!r.ok) { view.innerHTML = '<div class="glass empty-state">Could not load admins.</div>'; return; }
+      admins = (await r.json()).admins;
+      render();
+    }
+
+    function render() {
+      const fmt = (ms) => (ms ? new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+      view.innerHTML = `
+        <div class="glass panel">
+          <div class="section-title">${T.icon('users')} Organiser accounts (${admins.length})</div>
+          <p class="muted" style="font-size:13px;margin:0 0 12px">Every account here can create tournaments, score every court and change settings.
+            Only the two <b>owner</b> accounts can add or delete admins, and owners cannot be deleted.</p>
+          <div class="p-list">${admins.map((a) => `
+            <div class="p-row admin-row">
+              <span class="admin-ico">${T.icon(a.owner ? 'trophy' : 'users')}</span>
+              <span class="grow"><b>${T.esc(a.id)}</b>${a.id === me.who ? ' <span class="muted">(you)</span>' : ''}
+                <span class="admin-meta">${a.owner ? '<span class="badge green">OWNER</span>' : `Added by ${T.esc(a.createdBy || '?')} · ${fmt(a.createdAt)}`}</span></span>
+              ${a.owner ? '' : `<span class="p-btns">
+                <button class="btn" data-reset="${T.esc(a.id)}">New password</button>
+                <button class="btn danger" data-del="${T.esc(a.id)}">Delete</button>
+              </span>`}
+            </div>`).join('')}</div>
+        </div>
+
+        <form class="glass panel" id="addForm" style="margin-top:16px" autocomplete="off">
+          <div class="section-title">${T.icon('plus')} Add an admin</div>
+          <div class="grid-2">
+            <div><label for="newId">ID</label><input id="newId" maxlength="20" placeholder="e.g. CIKGU-ALI" autocapitalize="characters" required></div>
+            <div><label for="newPw">Password (at least 6 characters)</label><input id="newPw" type="text" minlength="6" maxlength="64" placeholder="Give this to the new admin" required></div>
+          </div>
+          <p class="muted" style="font-size:13px;margin:10px 0 0">Tell the new admin their ID and password. They sign in with the <b>Organiser</b> option, like you.</p>
+          <div class="row" style="margin-top:14px"><button class="btn primary" type="submit">${T.icon('plus')} Add admin</button></div>
+        </form>`;
+
+      document.getElementById('addForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const id = document.getElementById('newId').value.trim().toUpperCase();
+        const password = document.getElementById('newPw').value;
+        const r = await T.api('/api/admins', { method: 'POST', body: JSON.stringify({ id, password }) });
+        const j = await r.json();
+        if (!r.ok) return T.toast(j.error || 'Could not add');
+        admins = j.admins;
+        T.toast(`Added ${j.id}`, 'ok');
+        render();
+      };
+      view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+        const id = b.dataset.del;
+        if (!confirm(`Delete admin ${id}? They will be signed out straight away and can no longer sign in.`)) return;
+        const r = await T.api('/api/admins/' + encodeURIComponent(id), { method: 'DELETE' });
+        const j = await r.json();
+        if (!r.ok) return T.toast(j.error || 'Could not delete');
+        admins = j.admins;
+        T.toast(`Deleted ${id}`, 'ok');
+        render();
+      }));
+      view.querySelectorAll('[data-reset]').forEach((b) => (b.onclick = async () => {
+        const id = b.dataset.reset;
+        const password = prompt(`New password for ${id} (at least 6 characters). They will be signed out and must use the new password.`);
+        if (password === null) return;
+        const r = await T.api('/api/admins/' + encodeURIComponent(id) + '/password', { method: 'PUT', body: JSON.stringify({ password }) });
+        const j = await r.json();
+        if (!r.ok) return T.toast(j.error || 'Could not change password');
+        T.toast(`Password changed for ${id}`, 'ok');
+      }));
+    }
+
+    load();
+  </script>
+</body>
+</html>

@@ -90,3 +90,49 @@ test('two built-in organiser accounts; env can change one or add another', async
   const c = new Auth(fakeStore(), { ADMIN_ID: 'GUEST', ADMIN_PASSWORD: 'x1' });
   assert.deepStrictEqual(c.ids, ['IZWAN', 'PNCADMIN', 'GUEST']);
 });
+
+test('owners add, reset and delete admins; added admins cannot manage admins', async () => {
+  const a = new Auth(fakeStore(), env); // env makes IZWAN's password 'test-pass'
+  const owner = await a.login('IZWAN', 'test-pass', 'o1');
+  assert.strictEqual(owner.owner, true);
+  assert.strictEqual(a.isOwner(owner.token), true);
+
+  await a.addAdmin('cikgu-ali', 'secret1', 'IZWAN');
+  assert.deepStrictEqual(a.listAdmins().map((x) => [x.id, x.owner]), [['IZWAN', true], ['PNCADMIN', true], ['CIKGU-ALI', false]]);
+  await assert.rejects(a.addAdmin('CIKGU-ALI', 'another1', 'IZWAN'), /already exists/);
+  await assert.rejects(a.addAdmin('PNCADMIN', 'another1', 'IZWAN'), /already exists/);
+  await assert.rejects(a.addAdmin('a b', 'another1', 'IZWAN'), /letters or numbers/);
+  await assert.rejects(a.addAdmin('NEWONE', '123', 'IZWAN'), /at least 6/);
+
+  const ali = await a.login('cikgu-ali', 'secret1', 'a1');
+  assert.strictEqual(ali.ok, true);
+  assert.strictEqual(ali.owner, false);
+  assert.strictEqual(a.isAdmin(ali.token), true, 'added admins are full organisers');
+  assert.strictEqual(a.isOwner(ali.token), false, 'but cannot manage admins');
+  assert.strictEqual((await a.login('CIKGU-ALI', 'wrong', 'a2')).ok, false);
+
+  // New password: old one stops working and existing sign-ins end.
+  await a.resetPassword('CIKGU-ALI', 'secret2');
+  assert.strictEqual(a.session(ali.token), null);
+  assert.strictEqual((await a.login('CIKGU-ALI', 'secret1', 'a3')).ok, false);
+  const ali2 = await a.login('CIKGU-ALI', 'secret2', 'a4');
+  assert.strictEqual(ali2.ok, true);
+
+  // Owners cannot be deleted; deleting an admin signs them out at once.
+  assert.throws(() => a.removeAdmin('PNCADMIN'), /cannot be deleted/);
+  assert.throws(() => a.removeAdmin('IZWAN'), /cannot be deleted/);
+  await assert.rejects(a.resetPassword('IZWAN', 'whatever1'), /Owner passwords/);
+  a.removeAdmin('cikgu-ali');
+  assert.strictEqual(a.session(ali2.token), null);
+  assert.strictEqual((await a.login('CIKGU-ALI', 'secret2', 'a5')).ok, false);
+  assert.strictEqual(a.isOwner(owner.token), true, 'owner still signed in');
+});
+
+test('added admins are stored as hashes, never as the password', async () => {
+  const store = fakeStore();
+  const a = new Auth(store, env);
+  await a.addAdmin('HELPER', 'plain-text-pw', 'PNCADMIN');
+  const saved = JSON.stringify(store.data.admins);
+  assert.ok(!saved.includes('plain-text-pw'));
+  assert.ok(store.data.admins[0].hash && store.data.admins[0].salt);
+});
